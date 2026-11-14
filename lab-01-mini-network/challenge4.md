@@ -78,7 +78,7 @@ No. Both sides agreed on 1460-byte segments, which means full 1500-byte packets.
 
 ![internet side capture](screenshots/54-c4-internet-side-capture.png)
 
-No "fragmentation needed" messages went out at all. (The two `udp port 35329 unreachable` lines are a separate DNS quirk, covered in "Still unfinished.")
+No "fragmentation needed" messages went out at all. (The two `udp port 35329 unreachable` lines are a separate DNS quirk, since fixed: see "Still unfinished.")
 
 **4. So what happened to the 1 MB download?**
 
@@ -185,7 +185,7 @@ A 1 MB upload finished in **0.25 s**, and the whole upload needed **exactly one*
 
 The packet that triggered it was a **1568-byte** message sent before any upload data: the TLS ClientHello. That becomes important in Part 3.
 
-**A detail I can't explain yet:** the quoted packet is 1608 bytes, bigger than client's own 1500 MTU. My guess is that offloading somewhere in the VM path merged two wire segments (1460 + 108 = 1568). Unverified.
+**A detail I couldn't explain at the time:** the quoted packet is 1608 bytes, bigger than client's own 1500 MTU. My guess was that offloading merged two wire segments (1460 + 108 = 1568). **Later confirmed:** it was GRO on `server`'s `enp0s8`. With GRO turned off, no packets over 1600 bytes arrived at all ([quick checks](quick-checks.md#7-where-challenge-4s-giant-packets-came-from)).
 
 ---
 
@@ -434,9 +434,9 @@ The first SSH jump to client failed with `No route to host`, and server's ARP en
 ## Still unfinished
 
 - [x] ~~Challenge 4: shrink the MTU, watch fragmentation and PMTUD, make a black hole, fix it two ways~~
-- [ ] Run `ping -c 2 -M do -s 1472 1.1.1.1` **on server** to confirm the 1500-byte ping limit is VirtualBox's
-- [ ] Check offloading (`ethtool -k enp0s8 | grep -E 'generic-receive|tcp-segmentation'`) to explain the 1608- and 7340-byte packets
-- [ ] Capture `enp0s3` with the clamp on, to confirm the SYN going out to the internet is clamped too
-- [ ] DNS quirk: server sent `udp port 35329 unreachable` to **both** 1.1.1.1 and 128.8.76.2 (UMD). This is the same "stray line" from Challenge 1, and now the second DNS server has a name. Likely dnsmasq is also using UMD's DNS from `/etc/resolv.conf`, because `lab.conf` has no `no-resolv`. Might also explain the `server.umd.edu` name.
-- [ ] Regenerate `client`'s MAC address
-- [ ] Read up on `rp_filter`
+- [x] ~~Confirm the 1500-byte ping limit is VirtualBox's~~: `server` gets the same `Host Unreachable` from 10.0.2.2 ([quick checks](quick-checks.md#1-where-the-1500-byte-limit-lives))
+- [x] ~~Explain the 1608- and 7340-byte packets~~: **GRO** on `server`'s `enp0s8` merged them; with GRO off, none appeared ([quick checks](quick-checks.md#7-where-challenge-4s-giant-packets-came-from))
+- [x] ~~Confirm the outgoing SYN is clamped~~: `enp0s3` shows `mss 1160` from `10.0.2.15` ([quick checks](quick-checks.md#8-the-clamp-works-in-both-directions))
+- [x] ~~DNS quirk~~: dnsmasq was also using UMD's DNS from `/etc/resolv.conf`; fixed with `no-resolv` ([quick checks](quick-checks.md#5-dnsmasq-was-asking-umd-too))
+- [x] ~~Regenerate `client`'s MAC address~~
+- [x] ~~Read up on `rp_filter`~~

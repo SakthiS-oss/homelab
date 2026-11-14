@@ -100,6 +100,8 @@ It's the same packet, with the source address rewritten from client's to server'
 
 **A stray line:** right after the pings, the internet side showed `10.0.2.15 > 1.1.1.1: ICMP udp port 39961 unreachable`, meaning *server* telling 1.1.1.1 that a port was closed. My best explanation: when `curl` looked up `google.com`, dnsmasq asked more than one upstream DNS server, took the first answer, and closed the socket. When 1.1.1.1's answer arrived later, nothing was listening anymore. It's harmless.
 
+**Update:** confirmed later. dnsmasq was also using two UMD DNS servers from `/etc/resolv.conf`, because `lab.conf` had no `no-resolv`. Fixed in the [quick checks](quick-checks.md#5-dnsmasq-was-asking-umd-too).
+
 ---
 
 ## Where it cracked (Part 2)
@@ -171,17 +173,20 @@ sudo systemctl restart sshd
 ```
 Then remove the old saved key on Windows with `ssh-keygen -R 10.0.0.139`.
 
-Along with the machine ID, registration, and MAC address, that's the fourth piece of identity the clone carried over.
+![ssh host keys](screenshots/32-ssh-host-keys.png)
+
+After the fix, SSH asked to accept a new ED25519 fingerprint and said **`This key is not known by any other names.`**
+
+Along with the machine ID, registration, and MAC address, that's the fourth piece of identity the clone carried over. (The MAC was fixed later too; see the [quick checks](quick-checks.md#3-clients-own-mac).)
 
 ---
 
 ## Still unfinished
 
 - [x] ~~Challenge 1: remove `int2ext` and trace where packets stop~~
-- [ ] Challenge 2: turn off masquerade and inspect source IPs on `enp0s3`
-- [ ] Challenge 3: hand out a wrong router via DHCP
-- [ ] Challenge 4: stopped DNS service vs. firewall-blocked DNS
-- [ ] Challenge 5: 10% packet loss with `netem`
-- [ ] Challenge 6: MTU mismatch
-- [ ] Regenerate `client`'s MAC address
-- [ ] Read up on `rp_filter`
+- [x] ~~Fix `client`'s SSH host keys~~
+- [x] ~~Regenerate `client`'s MAC address~~ ([quick checks](quick-checks.md))
+- [x] ~~Read up on `rp_filter`~~ ([quick checks](quick-checks.md))
+- [x] ~~Explain the stray `port unreachable` line~~: dnsmasq was also asking UMD's DNS ([quick checks](quick-checks.md#5-dnsmasq-was-asking-umd-too))
+
+The other challenges moved to their own writeups, and two were skipped along the way: [Challenge 2](challenge2.md) (NAT off), [Challenge 3](challenge3.md) (packet loss), [Challenge 4](challenge4.md) (MTU).
