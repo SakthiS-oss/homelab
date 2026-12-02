@@ -26,23 +26,27 @@ Two RHEL 10.2 VMs on VirtualBox. `server` is the whole network for `client`: its
  │  • firewalld   zones + int2ext forwarding policy     │
  │  • dnsmasq     DHCP 10.0.0.100–.200, DNS for         │
  │                lab.internal, upstream 1.1.1.1        │
+ │  • chrony      time source for the lab               │
+ │  • rsyslog     collects client's logs (TCP 514)      │
  │  • sshd        reached from Windows via port 2222    │
  └───────────────────┬────────────────────────────────┘
                      │  labnet (internal network, 10.0.0.0/24)
  ┌───────────────────┴────────────────────────────────┐
  │ client                              RHEL 10.2        │
  │                                                      │
- │  enp0s3  10.0.0.139 (DHCP)   default via 10.0.0.1   │
+ │  enp0s3  10.0.0.139 (reserved)  default via 10.0.0.1 │
+ │  • chrony      syncs from server                     │
+ │  • rsyslog     forwards logs to server               │
  │  • sshd        reached via `ssh -J` through server   │
  └──────────────────────────────────────────────────────┘
 ```
 
 | Host | Role | Interfaces | Access |
 |---|---|---|---|
-| `server` | Router, NAT, firewall, DHCP, DNS | `enp0s3` NAT uplink · `enp0s8` 10.0.0.1/24 | `ssh -p 2222 sakthi@127.0.0.1` |
-| `client` | Lab workstation | `enp0s3` 10.0.0.139 (DHCP) | `ssh -J sakthi@127.0.0.1:2222 sakthi@10.0.0.139` |
+| `server` | Router, NAT, firewall, DHCP, DNS, NTP, log collector | `enp0s3` NAT uplink · `enp0s8` 10.0.0.1/24 | `ssh server` (port 2222, key auth) |
+| `client` | Lab workstation | `enp0s3` 10.0.0.139 (DHCP reservation) | `ssh client` (`ProxyJump server`) |
 
-**Stack:** RHEL 10.2 · VirtualBox · NetworkManager (`nmcli`) · firewalld · dnsmasq · tcpdump · systemd
+**Stack:** RHEL 10.2 · VirtualBox · NetworkManager (`nmcli`) · firewalld / nftables · dnsmasq · chrony · rsyslog · tcpdump · systemd
 
 ---
 
