@@ -1,0 +1,245 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Lab 02 - site-to-site WireGuard VPN between the homelab (10.0.0.0/24) and an
+  AWS VPC. A public "hub" instance terminates the tunnel and routes for a
+  private "app" instance. No NAT gateway, no SSH open to the internet.
+  Delete the stack after each session to stop all charges.
+
+Parameters:
+  MyIpCidr:
+    Type: String
+    Description: Your current public IP as a /32 (e.g. 203.0.113.7/32). Only this address may reach WireGuard.
+    AllowedPattern: '^(\d{1,3}\.){3}\d{1,3}/32$'
+  AppSshPublicKey:
+    Type: String
+    Description: Your Windows SSH public key (contents of id_ed25519.pub). Used to SSH to app through the tunnel.
+  VpcCidr:
+    Type: String
+    Default: 10.1.0.0/16
+    Description: VPC address range. Must not overlap the lab (change it only for the overlap challenge).
+  LabCidr:
+    Type: String
+    Default: 10.0.0.0/24
+    Description: The homelab network behind server.
+  TunnelCidr:
+    Type: String
+    Default: 10.99.0.0/30
+    Description: Addresses used on the WireGuard interfaces (hub .1, server .2).
+  HubSourceDestCheck:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Leave "false". Set "true" only for the source/dest check challenge.
+  UbuntuAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id
+  AmazonLinuxAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+
+Resources:
+  # ---------- Network ----------
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: vpn-lab }]
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{ Key: Name, Value: vpn-lab-igw }]
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Select [0, !Cidr [!Ref VpcCidr, 256, 8]]     # 10.1.0.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+      Tags: [{ Key: Name, Value: vpn-lab-public }]
+
+  PrivateSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Select [1, !Cidr [!Ref VpcCidr, 256, 8]]     # 10.1.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags: [{ Key: Name, Value: vpn-lab-private }]
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{ Key: Name, Value: vpn-lab-public-rt }]
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetRouteTable:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+  # Private subnet: no internet route at all. The lab and tunnel ranges go to the hub.
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{ Key: Name, Value: vpn-lab-private-rt }]
+
+  PrivateRouteToLab:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      DestinationCidrBlock: !Ref LabCidr
+      InstanceId: !Ref Hub
+
+  PrivateRouteToTunnel:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      DestinationCidrBlock: !Ref TunnelCidr
+      InstanceId: !Ref Hub
+
+  PrivateSubnetRouteTable:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet
+      RouteTableId: !Ref PrivateRouteTable
+
+  # ---------- Security groups ----------
+  HubSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Hub - WireGuard from my IP only, plus traffic being routed for the VPC
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - Description: WireGuard from my public IP only
+          IpProtocol: udp
+          FromPort: 51820
+          ToPort: 51820
+          CidrIp: !Ref MyIpCidr
+        - Description: Traffic from inside the VPC (app replies being routed back to the lab)
+          IpProtocol: "-1"
+          CidrIp: !Ref VpcCidr
+      Tags: [{ Key: Name, Value: vpn-lab-hub-sg }]
+
+  AppSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: App - reachable only from the lab and the tunnel
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - Description: Everything from the homelab network
+          IpProtocol: "-1"
+          CidrIp: !Ref LabCidr
+        - Description: Everything from the tunnel addresses
+          IpProtocol: "-1"
+          CidrIp: !Ref TunnelCidr
+      Tags: [{ Key: Name, Value: vpn-lab-app-sg }]
+
+  # ---------- SSM access for the hub (no SSH port open) ----------
+  HubRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+  HubInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref HubRole]
+
+  # ---------- Instances ----------
+  Hub:
+    Type: AWS::EC2::Instance
+    DependsOn: PublicDefaultRoute
+    Properties:
+      InstanceType: t4g.nano
+      ImageId: !Ref UbuntuAmi
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds: [!Ref HubSecurityGroup]
+      IamInstanceProfile: !Ref HubInstanceProfile
+      SourceDestCheck: !Ref HubSourceDestCheck
+      MetadataOptions:
+        HttpTokens: required        # IMDSv2 only
+      Tags: [{ Key: Name, Value: vpn-lab-hub }]
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          set -euxo pipefail
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y wireguard tcpdump
+          echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/90-forward.conf
+          sysctl --system
+          # Keys and wg0.conf are created by hand in the next step, on purpose.
+
+  App:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t4g.nano
+      ImageId: !Ref AmazonLinuxAmi
+      SubnetId: !Ref PrivateSubnet
+      SecurityGroupIds: [!Ref AppSecurityGroup]
+      MetadataOptions:
+        HttpTokens: required
+      Tags: [{ Key: Name, Value: vpn-lab-app }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -eux
+          echo "${AppSshPublicKey}" >> /home/ec2-user/.ssh/authorized_keys
+          chown ec2-user:ec2-user /home/ec2-user/.ssh/authorized_keys
+          chmod 600 /home/ec2-user/.ssh/authorized_keys
+          # A tiny test web server (no internet needed; python3 ships with AL2023)
+          mkdir -p /srv/www
+          echo "hello from app in the AWS private subnet" > /srv/www/index.html
+          cat > /etc/systemd/system/testweb.service <<'EOF'
+          [Unit]
+          Description=Test web server on 8080
+          After=network-online.target
+          [Service]
+          ExecStart=/usr/bin/python3 -m http.server 8080 --directory /srv/www
+          Restart=always
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+          systemctl daemon-reload
+          systemctl enable --now testweb
+
+Outputs:
+  HubInstanceId:
+    Value: !Ref Hub
+  HubPublicIp:
+    Description: WireGuard endpoint for server's wg0.conf
+    Value: !GetAtt Hub.PublicIp
+  HubPrivateIp:
+    Value: !GetAtt Hub.PrivateIp
+  AppPrivateIp:
+    Description: Test target - curl http://<this>:8080 from client once the tunnel is up
+    Value: !GetAtt App.PrivateIp
+  ConnectToHub:
+    Description: Shell on the hub without SSH
+    Value: !Sub "aws ssm start-session --target ${Hub} --region ${AWS::Region}"
