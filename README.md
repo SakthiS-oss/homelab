@@ -4,7 +4,9 @@ A home lab for learning Linux, networking, cloud, and security by building thing
 
 > Nothing here is finished. Each lab records what worked, what didn't, and what I learned from the gap.
 
-**Labs:** [Lab 01: A Small Network](lab-01-mini-network/)
+**Labs:**
+- [Lab 01: A Small Network](lab-01-mini-network/): two RHEL VMs, one routing for the other, broken on purpose four ways
+- [Lab 02: Site-to-Site VPN to AWS](lab-02-aws-vpn/): a WireGuard tunnel from the lab into a private AWS subnet *(in progress)*
 
 ---
 
@@ -52,22 +54,22 @@ Two RHEL 10.2 VMs on VirtualBox. `server` is the whole network for `client`: its
 
 ## The plan
 
-### Phase 1: Linux and networking *(now)*
+### Phase 1: Linux and networking
 Build a real network, and understand every packet that crosses it.
 
 - [x] Two-host routed network with DHCP, DNS, and NAT
 - [x] Break-and-fix: forwarding, NAT
 - [x] Break-and-fix: packet loss, MTU
-- [ ] **Arduino UNO Q** joins as a real physical device: scan it, audit it, harden it
 - [ ] **Dynamic routing with FRRouting:** static routes → OSPF → BGP → a small leaf-spine data-center fabric
 - [ ] **Python automation** that pulls state from every device and checks it against the intended design
 
-### Phase 2: Cloud
-Extend the lab into AWS, so home and cloud act like one network.
+### Phase 2: Cloud *(now)*
+Extend the lab into AWS, so home and cloud act like one network. → [Lab 02](lab-02-aws-vpn/)
 
+- [x] VPC, subnets, routes, and instances defined in one CloudFormation template
 - [ ] **WireGuard tunnel** from `server` to a small hub instance in an AWS VPC
 - [ ] Routing across the tunnel in both directions: lab ↔ private cloud subnet
-- [ ] Problems to work through on purpose: overlapping address ranges, NAT traversal, and AWS's source/destination check
+- [ ] Problems to work through on purpose: overlapping address ranges, NAT traversal, AWS's source/destination check, and MTU inside a tunnel
 
 ### Phase 3: Security
 Attack everything built in Phases 1 and 2, detect it, and clean it up.
