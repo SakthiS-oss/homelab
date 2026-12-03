@@ -12,18 +12,34 @@ A home lab for learning Linux, networking, cloud, and security by building thing
 
 ## Current topology
 
-Two RHEL 10.2 VMs on VirtualBox. `server` is the whole network for `client`: its router, firewall, DHCP server, and DNS server.
+Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC that the lab is being connected to. `server` is the whole network for `client`: its router, firewall, DHCP server, DNS server, time source, and log collector. A WireGuard tunnel from `server` to a hub instance in AWS will route the lab and the cloud to each other ([Lab 02](lab-02-aws-vpn/), in progress).
 
 ```
+          AWS us-east-1 · VPC 10.1.0.0/16 (CloudFormation stack: vpn-lab)
+ ┌──────────────────────────────────────────────────────┐
+ │ public subnet 10.1.0.0/24                            │
+ │  hub   Ubuntu 24.04 · t4g.nano      wg0 10.99.0.1    │
+ │        • UDP 51820 open to my IP only                │
+ │        • managed with SSM, no SSH port open          │
+ │        • source/dest check off: routes for the VPC   │
+ │                                                      │
+ │ private subnet 10.1.1.0/24   (no internet route)     │
+ │  app   Amazon Linux 2023 · t4g.nano                  │
+ │        • test web server on :8080                    │
+ │        • route 10.0.0.0/24 → hub                     │
+ └───────────────────┬──────────────────────────────────┘
+                     │  WireGuard tunnel 10.99.0.0/30
+                     │  (server starts it · in progress)
                   Internet
                      │
           VirtualBox NAT (10.0.2.2)
                      │
- ┌───────────────────┴────────────────────────────────┐
+ ┌───────────────────┴──────────────────────────────────┐
  │ server                              RHEL 10.2        │
  │                                                      │
  │  enp0s3  10.0.2.15    zone: external  ← NAT (masquerade)
  │  enp0s8  10.0.0.1/24  zone: internal                 │
+ │  wg0     10.99.0.2    → hub          (in progress)   │
  │                                                      │
  │  • firewalld   zones + int2ext forwarding policy     │
  │  • dnsmasq     DHCP 10.0.0.100–.200, DNS for         │
@@ -31,9 +47,9 @@ Two RHEL 10.2 VMs on VirtualBox. `server` is the whole network for `client`: its
  │  • chrony      time source for the lab               │
  │  • rsyslog     collects client's logs (TCP 514)      │
  │  • sshd        reached from Windows via port 2222    │
- └───────────────────┬────────────────────────────────┘
+ └───────────────────┬──────────────────────────────────┘
                      │  labnet (internal network, 10.0.0.0/24)
- ┌───────────────────┴────────────────────────────────┐
+ ┌───────────────────┴──────────────────────────────────┐
  │ client                              RHEL 10.2        │
  │                                                      │
  │  enp0s3  10.0.0.139 (reserved)  default via 10.0.0.1 │
@@ -43,12 +59,14 @@ Two RHEL 10.2 VMs on VirtualBox. `server` is the whole network for `client`: its
  └──────────────────────────────────────────────────────┘
 ```
 
-| Host | Role | Interfaces | Access |
-|---|---|---|---|
-| `server` | Router, NAT, firewall, DHCP, DNS, NTP, log collector | `enp0s3` NAT uplink · `enp0s8` 10.0.0.1/24 | `ssh server` (port 2222, key auth) |
-| `client` | Lab workstation | `enp0s3` 10.0.0.139 (DHCP reservation) | `ssh client` (`ProxyJump server`) |
+| Host | Where | Role | Interfaces | Access |
+|---|---|---|---|---|
+| `server` | VirtualBox | Router, NAT, firewall, DHCP, DNS, NTP, log collector, VPN endpoint | `enp0s3` NAT uplink · `enp0s8` 10.0.0.1/24 · `wg0` 10.99.0.2 *(planned)* | `ssh server` (port 2222, key auth) |
+| `client` | VirtualBox | Lab workstation | `enp0s3` 10.0.0.139 (DHCP reservation) | `ssh client` (`ProxyJump server`) |
+| `hub` | AWS, public subnet | VPN endpoint, router into the VPC | private IP in 10.1.0.0/24 + public IP · `wg0` 10.99.0.1 | SSM Session Manager (no SSH) |
+| `app` | AWS, private subnet | Test target in the cloud | private IP in 10.1.1.0/24 only | SSH through the tunnel *(once it's up)* |
 
-**Stack:** RHEL 10.2 · VirtualBox · NetworkManager (`nmcli`) · firewalld / nftables · dnsmasq · chrony · rsyslog · tcpdump · systemd
+**Stack:** RHEL 10.2 · VirtualBox · NetworkManager (`nmcli`) · firewalld / nftables · dnsmasq · chrony · rsyslog · tcpdump · systemd · **AWS:** CloudFormation · VPC · EC2 (Graviton) · IAM · SSM · WireGuard
 
 ---
 
