@@ -7,19 +7,21 @@ A home lab for learning Linux, networking, cloud, and security by building thing
 **Labs:**
 - [Lab 01: A Small Network](lab-01-mini-network/): two RHEL VMs, one routing for the other, broken on purpose four ways
 - [Lab 02: Site-to-Site VPN to AWS](lab-02-aws-vpn/): a WireGuard tunnel from the lab into a private AWS subnet *(built; challenges next)*
+- [Lab 03: BGP over WireGuard](lab-03-bgp/): two tunnels, every route learned over eBGP with FRRouting, primary/backup by local preference
 
 ---
 
 ## Current topology
 
-Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC joined to the lab by a WireGuard tunnel. `server` is the whole network for `client`: its router, firewall, DHCP server, DNS server, time source, and log collector. A WireGuard tunnel from `server` to a hub instance in AWS routes the lab and the cloud to each other, with no NAT in between ([Lab 02](lab-02-aws-vpn/)). The AWS side is created for each session and deleted after.
+Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC joined to the lab by a WireGuard tunnel. `server` is the whole network for `client`: its router, firewall, DHCP server, DNS server, time source, and log collector. A WireGuard tunnel from `server` to a hub instance in AWS routes the lab and the cloud to each other, with no NAT in between ([Lab 02](lab-02-aws-vpn/)). Since [Lab 03](lab-03-bgp/) there are two tunnels, and the routes across them are learned over BGP instead of configured. The AWS side is created from CloudFormation, stopped between sessions, and deleted when a lab is done.
 
 ```
-          AWS us-east-1 · VPC 10.1.0.0/16 (CloudFormation stack: vpn-lab)
+          AWS us-east-1 · VPC 10.1.0.0/16 (CloudFormation stack: frr-lab)
  ┌──────────────────────────────────────────────────────┐
  │ public subnet 10.1.0.0/24                            │
  │  hub   Ubuntu 24.04 · t4g.micro     wg0 10.99.0.1    │
- │        • UDP 51820 open to my IP only                │
+ │        FRR · AS 65002               wg1 10.99.0.5    │
+ │        • UDP 51820/51821 open to my IP only          │
  │        • managed with SSM, no SSH port open          │
  │        • source/dest check off: routes for the VPC   │
  │                                                      │
@@ -28,8 +30,9 @@ Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC joined to the lab by a Wir
  │        • test web server on :8080                    │
  │        • route 10.0.0.0/24 → hub                     │
  └───────────────────┬──────────────────────────────────┘
-                     │  WireGuard tunnel 10.99.0.0/30
-                     │  (server starts it, keepalive 25 s)
+                     │  WireGuard: wg0 10.99.0.0/30 (primary)
+                     │             wg1 10.99.0.4/30 (backup)
+                     │  eBGP over both · server starts them
                   Internet
                      │
           VirtualBox NAT (10.0.2.2)
@@ -39,7 +42,9 @@ Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC joined to the lab by a Wir
  │                                                      │
  │  enp0s3  10.0.2.15    zone: external  ← NAT (masquerade)
  │  enp0s8  10.0.0.1/24  zone: internal                 │
- │  wg0     10.99.0.2    → hub, mtu 1420                │
+ │  wg0     10.99.0.2    → hub, primary                 │
+ │  wg1     10.99.0.6    → hub, backup                  │
+ │  • FRRouting  eBGP AS 65001, advertises 10.0.0.0/24  │
  │                                                      │
  │  • firewalld   zones + int2ext forwarding policy     │
  │  • dnsmasq     DHCP 10.0.0.100–.200, DNS for         │
@@ -61,12 +66,12 @@ Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC joined to the lab by a Wir
 
 | Host | Where | Role | Interfaces | Access |
 |---|---|---|---|---|
-| `server` | VirtualBox | Router, NAT, firewall, DHCP, DNS, NTP, log collector, VPN endpoint | `enp0s3` NAT uplink · `enp0s8` 10.0.0.1/24 · `wg0` 10.99.0.2 | `ssh server` (port 2222, key auth) |
+| `server` | VirtualBox | Router, NAT, firewall, DHCP, DNS, NTP, log collector, VPN endpoint, BGP speaker (AS 65001) | `enp0s3` NAT uplink · `enp0s8` 10.0.0.1/24 · `wg0` 10.99.0.2 · `wg1` 10.99.0.6 | `ssh server` (port 2222, key auth) |
 | `client` | VirtualBox | Lab workstation | `enp0s3` 10.0.0.139 (DHCP reservation) | `ssh client` (`ProxyJump server`) |
-| `hub` | AWS, public subnet | VPN endpoint, router into the VPC | private IP in 10.1.0.0/24 + public IP · `wg0` 10.99.0.1 | SSM Session Manager (no SSH) |
+| `hub` | AWS, public subnet | VPN endpoint, router into the VPC, BGP speaker (AS 65002) | private IP in 10.1.0.0/24 + public IP · `wg0` 10.99.0.1 · `wg1` 10.99.0.5 | SSM Session Manager (no SSH) |
 | `app` | AWS, private subnet | Test target in the cloud | private IP in 10.1.1.0/24 only | `ssh -J server ec2-user@<app IP>`, through the tunnel |
 
-**Stack:** RHEL 10.2 · VirtualBox · NetworkManager (`nmcli`) · firewalld / nftables · dnsmasq · chrony · rsyslog · tcpdump · systemd · **AWS:** CloudFormation · VPC · EC2 (Graviton) · IAM · SSM · WireGuard
+**Stack:** RHEL 10.2 · VirtualBox · NetworkManager (`nmcli`) · firewalld / nftables · dnsmasq · chrony · rsyslog · tcpdump · systemd · **Routing:** FRRouting (BGP) · **AWS:** CloudFormation · VPC · EC2 (Graviton) · IAM · SSM · WireGuard
 
 ---
 
@@ -78,7 +83,11 @@ Build a real network, and understand every packet that crosses it.
 - [x] Two-host routed network with DHCP, DNS, and NAT
 - [x] Break-and-fix: forwarding, NAT
 - [x] Break-and-fix: packet loss, MTU
-- [ ] **Dynamic routing with FRRouting:** static routes → OSPF → BGP → a small leaf-spine data-center fabric
+- [ ] **Dynamic routing with FRRouting**
+  - [x] eBGP between the lab and AWS over two tunnels, primary/backup by policy → [Lab 03](lab-03-bgp/)
+  - [ ] Failover: hold timers vs BFD, measured
+  - [ ] OSPF over the same tunnels, compared with BGP
+  - [ ] A small leaf-spine data-center fabric
 - [ ] **Python automation** that pulls state from every device and checks it against the intended design
 
 ### Phase 2: Cloud *(now)*
