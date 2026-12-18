@@ -1,7 +1,7 @@
-# Lab 03: BGP over WireGuard: the build
+# Lab 03: BGP over WireGuard
 > The tunnel from Lab 02 no longer has a single static route in it. Every route between the lab and AWS is now learned over BGP, across two tunnels, with one chosen as primary by policy.
 
-**Goal:** take the Lab 02 VPN, remove every route WireGuard was adding on its own, and make FRRouting's BGP carry them instead. Then add a second tunnel so there's a backup path to fail over to (that's [Lab 04](../lab-04-failover/)).
+**Goal:** take the Lab 02 VPN, remove every route WireGuard was adding on its own, and make FRRouting's BGP carry them instead. Then add a second tunnel so there's a backup path to fail over to (that's [Challenge 1](challenge1.md)).
 
 ```
  laptop (VirtualBox)                                    AWS us-east-1 · VPC 10.1.0.0/16
@@ -30,7 +30,7 @@
 
 ## Step 0: The stack
 
-[`frr-lab.yaml`](frr-lab.yaml) is Lab 02's template with three changes: a second inbound rule for **UDP 51821** (still only from my IP), the tunnel range widened to **`10.99.0.0/29`** so it covers both tunnels, and **`frr`** added to the hub's package install.
+[`frr-lab.yaml`](frr-lab.yaml) is Lab 02's template with three changes: a second inbound rule for **UDP 51821** (still only from my IP), the tunnel range widened to **`10.99.0.0/29`** so it covers both tunnels, and **`frr`** added to the hub's package install. ([Challenge 1](challenge1.md) later added AMI pinning, after a stack update replaced both instances.)
 
 ![parameters](screenshots/00a-stack-parameters.png)
 ![outputs](screenshots/00b-stack-outputs.png)
@@ -72,7 +72,7 @@ The hub is a new instance, so it got a new key pair (reached over SSM Session Ma
 
 ## Step 2: FRRouting on both ends
 
-FRR runs one daemon per job. I enabled `bgpd` (BGP) and `bfdd` (BFD, for Lab 04) alongside `zebra`, the daemon that installs learned routes into the Linux kernel.
+FRR runs one daemon per job. I enabled `bgpd` (BGP) and `bfdd` (BFD, for Challenge 1) alongside `zebra`, the daemon that installs learned routes into the Linux kernel.
 
 | | `server` | `hub` |
 |---|---|---|
@@ -259,7 +259,7 @@ Both VMs had been restored from saved state again and were days behind. `server`
 | What each side may send | anything in `AllowedIPs` | **one prefix**, enforced by prefix-lists |
 | Default behavior with 2 equal paths | n/a | **ECMP**, load-shared per flow |
 
-**Next:** [Lab 04](../lab-04-failover/) breaks wg0 without telling anyone (drop its UDP silently, the way a real path dies) and measures failover: 158 s with the default hold timer, about 1 s with BFD.
+**Next:** [Challenge 1: Failover](challenge1.md) breaks wg0 without telling anyone (drop its UDP silently, the way a real path dies) and measures failover: 158 s with the default hold timer, about 1 s with BFD.
 
 ---
 

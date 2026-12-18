@@ -1,7 +1,7 @@
-# Lab 04: Failover — hold timers vs BFD
+# Lab 03, Challenge 1: Failover — hold timers vs BFD
 > Break the primary tunnel the way real paths die: silently. With default BGP, traffic disappeared into a dead tunnel for **158 seconds** while BGP reported everything was fine. With BFD, the failure was detected in **0.301 seconds** and traffic was back in about one.
 
-**Goal:** measure how long the [Lab 03](../lab-03-bgp/) network takes to move traffic from wg0 (primary) to wg1 (backup) when wg0 fails, then make that fast.
+**Goal:** measure how long the network from the [build](lab3.md) takes to move traffic from wg0 (primary) to wg1 (backup) when wg0 fails, then make that fast.
 
 ```
  client ──► server ══ wg0 (primary) ══╳══► hub ──► app 10.1.1.24
@@ -47,32 +47,32 @@ awk '/bytes from/{gsub(/[\[\]]/,"",$1); t=$1; if(gap){printf "outage: %.1f s\n",
 
 ## Test 1: default timers
 
-FRR's `traditional` profile (Lab 03) sends a BGP keepalive every **60 s** and declares a neighbor dead after **180 s** of silence.
+FRR's `traditional` profile (the build) sends a BGP keepalive every **60 s** and declares a neighbor dead after **180 s** of silence.
 
 Baseline, then the break at **01:04:29**:
 
-![curl](screenshots/01b-curl-app.png)
-![baseline](screenshots/01c-ping-baseline.png)
-![break](screenshots/01d-break-applied.png)
+![curl](screenshots/challenge1/01b-curl-app.png)
+![baseline](screenshots/challenge1/01c-ping-baseline.png)
+![break](screenshots/challenge1/01d-break-applied.png)
 
 ### The black hole
 
 Every ping is lost:
 
-![no answer](screenshots/01e-blackhole-no-answer.png)
+![no answer](screenshots/challenge1/01e-blackhole-no-answer.png)
 
 But BGP still routes into wg0, because as far as BGP knows, nothing has happened yet:
 
-![still wg0](screenshots/01f-blackhole-route-still-wg0.png)
-![still wg0 at 2.5 min](screenshots/01g-still-wg0-2min.png)
+![still wg0](screenshots/challenge1/01f-blackhole-route-still-wg0.png)
+![still wg0 at 2.5 min](screenshots/challenge1/01g-still-wg0-2min.png)
 
 This is the core problem. For two and a half minutes the routing table was confidently wrong, and nothing on the server flagged it.
 
 ### Failover
 
-![wg1](screenshots/01h-failover-to-wg1.png)
-![hold timer expired](screenshots/01i-hold-timer-expired.png)
-![158 s](screenshots/01j-outage-158s.png)
+![wg1](screenshots/challenge1/01h-failover-to-wg1.png)
+![hold timer expired](screenshots/challenge1/01i-hold-timer-expired.png)
+![158 s](screenshots/challenge1/01j-outage-158s.png)
 
 | Event | Time |
 |---|---|
@@ -86,7 +86,7 @@ Why ~150 s and not exactly 180: the hold timer counts from the **last keepalive 
 
 An earlier, accidental run broke wg0 for about a minute before I removed the rules. Afterward the session showed `00:03:32` up — it **never dropped**:
 
-![survived](screenshots/01a-session-survives-1min-outage.png)
+![survived](screenshots/challenge1/01a-session-survives-1min-outage.png)
 
 Any failure shorter than the hold timer is never seen by BGP at all. Traffic is simply black-holed for its whole duration.
 
@@ -111,17 +111,17 @@ router bgp 65001
 
 **hub** (FRR 8.4): the same profile, applied to `neighbor 10.99.0.2` and `neighbor 10.99.0.6`.
 
-100 ms × 3 means: if three consecutive packets (300 ms) go missing, the path is down. BFD runs on UDP 3784, which the `vpn` firewalld zone already allowed in Lab 03.
+100 ms × 3 means: if three consecutive packets (300 ms) go missing, the path is down. BFD runs on UDP 3784, which the `vpn` firewalld zone already allowed in the build.
 
-![config](screenshots/02a-server-bfd-config.png)
-![peers up](screenshots/02b-bfd-peers-up.png)
-![pre-test](screenshots/02c-pre-test-on-wg0.png)
+![config](screenshots/challenge1/02a-server-bfd-config.png)
+![peers up](screenshots/challenge1/02b-bfd-peers-up.png)
+![pre-test](screenshots/challenge1/02c-pre-test-on-wg0.png)
 
 Same break, at **01:14:40**:
 
-![break](screenshots/02d-break-applied.png)
-![1 s](screenshots/02e-outage-1s.png)
-![bfd down](screenshots/02g-bfd-down-initiated.png)
+![break](screenshots/challenge1/02d-break-applied.png)
+![1 s](screenshots/challenge1/02e-outage-1s.png)
+![bfd down](screenshots/challenge1/02g-bfd-down-initiated.png)
 
 | | |
 |---|---|
@@ -139,20 +139,20 @@ The ping fires every 0.5 s, so "1.0 s" means about two lost replies: the true ou
 
 `tcpdump -i any -w bfd-failover.pcap 'udp port 3784 or tcp port 179'` ran on `server` during Test 2 (3,746 packets):
 
-![capture](screenshots/02f-capture.png)
+![capture](screenshots/challenge1/02f-capture.png)
 
 Healthy: BFD control packets in both directions about every 100 ms, `State: Up`:
 
-![healthy](screenshots/03b-wireshark-healthy.png)
+![healthy](screenshots/challenge1/03b-wireshark-healthy.png)
 
 The moment of detection. Filter `bfd.diag != 0 && ip.src == 10.99.0.2`:
 
-![down](screenshots/03c-wireshark-detection-expired.png)
+![down](screenshots/challenge1/03c-wireshark-detection-expired.png)
 
 The hub's last packet that made it through. Filter `bfd && ip.src == 10.99.0.1 && frame.time_relative < 66.778160`:
 
-![last hub](screenshots/03d-wireshark-last-hub-packets.png)
-![last hub packet](screenshots/03e-last-hub-packet.png)
+![last hub](screenshots/challenge1/03d-wireshark-last-hub-packets.png)
+![last hub packet](screenshots/challenge1/03e-last-hub-packet.png)
 
 | Packet | Time (s) | What |
 |---|---|---|
@@ -166,10 +166,10 @@ One more detail visible in the capture: after declaring the session down, the se
 
 ### Restored
 
-![server](screenshots/04a-restored-server.png)
-![hub](screenshots/04b-restored-hub.png)
+![server](screenshots/challenge1/04a-restored-server.png)
+![hub](screenshots/challenge1/04b-restored-hub.png)
 
-Removing the nftables table brings wg0's BFD and BGP sessions back, and the route returns to wg0 because of the local-preference policy from Lab 03. The wg1 session stayed up for **23 minutes** through both tests without a single reset.
+Removing the nftables table brings wg0's BFD and BGP sessions back, and the route returns to wg0 because of the local-preference policy from the build. The wg1 session stayed up for **23 minutes** through both tests without a single reset.
 
 ### The tradeoff
 
@@ -192,17 +192,17 @@ Resuming the lab meant updating one stack parameter, `MyIpCidr`, because my camp
 | `tcpdump` **on the hub** | handshake packets arriving, **no replies** | the hub receives but doesn't answer |
 | EC2 console | **new instance ID, new private IP** | it's not the same hub |
 
-![connect](screenshots/00a-bgp-stuck-connect.png)
-![old endpoint](screenshots/00b-old-endpoint-nothing-received.png)
-![new endpoint](screenshots/00c-new-endpoint-still-no-handshake.png)
-![hub tcpdump](screenshots/00d-hub-tcpdump-packets-arrive.png)
-![new instance](screenshots/00e-hub-is-a-new-instance.png)
+![connect](screenshots/challenge1/00a-bgp-stuck-connect.png)
+![old endpoint](screenshots/challenge1/00b-old-endpoint-nothing-received.png)
+![new endpoint](screenshots/challenge1/00c-new-endpoint-still-no-handshake.png)
+![hub tcpdump](screenshots/challenge1/00d-hub-tcpdump-packets-arrive.png)
+![new instance](screenshots/challenge1/00e-hub-is-a-new-instance.png)
 
 **Cause:** the template takes AMIs from SSM public parameters (`.../ubuntu/server/24.04/stable/current/...`, `ami-amazon-linux-latest/...`). CloudFormation **re-resolves those on every stack update**, not just at creation. Canonical and Amazon had published newer images since the stack was created, so the `ImageId` changed, and a changed `ImageId` means replacement. Both instances were rebuilt from scratch: no WireGuard keys, no tunnels, no FRR config, and a new private IP for the app (`10.1.1.162` → `10.1.1.24`).
 
 **Fix:** rebuilt the hub (new key pair, both tunnels, full FRR config in one paste), then updated the hub's public key on the server:
 
-![recovered](screenshots/00f-recovered.png)
+![recovered](screenshots/challenge1/00f-recovered.png)
 
 **Prevention:** [`frr-lab.yaml`](frr-lab.yaml) now has `HubAmiId` and `AppAmiId` parameters and outputs the AMIs in use (`HubAmiInUse`, `AppAmiInUse`). Leave them empty to create the stack, and fill them in before any update so `ImageId` can't change underneath.
 
@@ -212,7 +212,7 @@ Resuming the lab meant updating one stack parameter, `MyIpCidr`, because my camp
 
 Reading the capture back with `tcpdump -v` couldn't find any `State: Down` packets:
 
-![misdecode](screenshots/03a-tcpdump-misdecodes-bfd.png)
+![misdecode](screenshots/challenge1/03a-tcpdump-misdecodes-bfd.png)
 
 The hub sends BFD from source port **49152**, which tcpdump also associates with Broadcom's `BCM-LI-SHIM` protocol, and that decoder claimed the packets before the BFD decoder saw them. The data was all there; tcpdump just printed it as the wrong protocol. Wireshark dissects UDP 3784 as BFD and showed every state change correctly.
 

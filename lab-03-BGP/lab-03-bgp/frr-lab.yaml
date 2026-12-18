@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  Lab 03 - dynamic routing (FRRouting BGP/BFD/OSPF) between the homelab
+  Lab 03 - dynamic routing (FRRouting BGP + BFD) between the homelab
   (10.0.0.0/24) and an AWS VPC over two WireGuard tunnels. A public "hub"
   instance terminates both tunnels and routes for a private "app" instance.
   No NAT gateway, no SSH open to the internet.
@@ -41,6 +41,21 @@ Parameters:
   AmazonLinuxAmi:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+  HubAmiId:
+    Type: String
+    Default: ""
+    Description: >
+      Pin the hub's AMI (e.g. ami-0123...). Leave empty on first create. Before ANY later
+      stack update, set this to the hub's current AMI (Outputs: HubAmiInUse), or CloudFormation
+      re-resolves UbuntuAmi to the newest image and replaces the instance.
+  AppAmiId:
+    Type: String
+    Default: ""
+    Description: Same as HubAmiId, for the app instance (Outputs AppAmiInUse).
+
+Conditions:
+  PinHubAmi: !Not [!Equals [!Ref HubAmiId, ""]]
+  PinAppAmi: !Not [!Equals [!Ref AppAmiId, ""]]
 
 Resources:
   # ---------- Network ----------
@@ -188,7 +203,7 @@ Resources:
     DependsOn: PublicDefaultRoute
     Properties:
       InstanceType: !Ref InstanceType
-      ImageId: !Ref UbuntuAmi
+      ImageId: !If [PinHubAmi, !Ref HubAmiId, !Ref UbuntuAmi]
       SubnetId: !Ref PublicSubnet
       SecurityGroupIds: [!Ref HubSecurityGroup]
       IamInstanceProfile: !Ref HubInstanceProfile
@@ -210,7 +225,7 @@ Resources:
     Type: AWS::EC2::Instance
     Properties:
       InstanceType: !Ref InstanceType
-      ImageId: !Ref AmazonLinuxAmi
+      ImageId: !If [PinAppAmi, !Ref AppAmiId, !Ref AmazonLinuxAmi]
       SubnetId: !Ref PrivateSubnet
       SecurityGroupIds: [!Ref AppSecurityGroup]
       MetadataOptions:
@@ -240,6 +255,12 @@ Resources:
           systemctl enable --now testweb
 
 Outputs:
+  HubAmiInUse:
+    Description: Copy into HubAmiId before any stack update so the hub is not replaced.
+    Value: !If [PinHubAmi, !Ref HubAmiId, !Ref UbuntuAmi]
+  AppAmiInUse:
+    Description: Copy into AppAmiId before any stack update so the app is not replaced.
+    Value: !If [PinAppAmi, !Ref AppAmiId, !Ref AmazonLinuxAmi]
   HubInstanceId:
     Value: !Ref Hub
   HubPublicIp:
