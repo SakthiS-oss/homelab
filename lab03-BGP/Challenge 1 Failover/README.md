@@ -1,4 +1,4 @@
-# Lab 04: Failover — hold timers vs BFD
+# Challenge 1: Failover — hold timers vs BFD
 
 Breaking the primary tunnel from Lab 03 silently, the way real paths fail, and measuring how long traffic is lost: 158 seconds with default BGP, about one second with BFD.
 
