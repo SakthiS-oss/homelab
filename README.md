@@ -1,19 +1,21 @@
 # homelab
 
-A home lab for learning Linux, networking, cloud, and security by building things, breaking them on purpose, and writing up what happened, including the mistakes.
+A home lab for learning network engineering, automation, and security by building real networks, breaking them on purpose, measuring what happens, and writing it up, mistakes included.
 
-> Nothing here is finished. Each lab records what worked, what didn't, and what I learned from the gap.
+> Every lab follows the same pattern: **build it, break it, prove what happened** with packet captures and real numbers, then record where it cracked.
 
 **Labs:**
-- [Lab 01: A Small Network](lab-01-mini-network/): two RHEL VMs, one routing for the other, broken on purpose four ways
-- [Lab 02: Site-to-Site VPN to AWS](lab-02-aws-vpn/): a WireGuard tunnel from the lab into a private AWS subnet *(built; challenges next)*
-- [Lab 03: BGP over WireGuard](lab-03-bgp/): two tunnels, every route learned over eBGP with FRRouting, primary/backup by local preference
+- [Lab 01: A Small Network](lab-01-mini-network/): two RHEL VMs, one routing for the other, broken on purpose four ways, including an MTU black hole caused by post-quantum TLS handshakes
+- [Lab 02: Site-to-Site VPN to AWS](lab-02-aws-vpn/): a WireGuard tunnel from the lab into a private AWS subnet, deployed with CloudFormation *(challenges next)*
+- [Lab 03: Dynamic Routing](lab-03-dynamic-routing/): eBGP over two tunnels with FRRouting, then a silent failure that cost **158 s** of traffic with default BGP and **≈ 1 s** with BFD
+
+**Up next:** Python network automation, then a detection lab.
 
 ---
 
 ## Current topology
 
-Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC joined to the lab by a WireGuard tunnel. `server` is the whole network for `client`: its router, firewall, DHCP server, DNS server, time source, and log collector. A WireGuard tunnel from `server` to a hub instance in AWS routes the lab and the cloud to each other, with no NAT in between ([Lab 02](lab-02-aws-vpn/)). Since [Lab 03](lab-03-bgp/) there are two tunnels, and the routes across them are learned over BGP instead of configured. The AWS side is created from CloudFormation, stopped between sessions, and deleted when a lab is done.
+Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC. `server` is the whole network for `client`: its router, firewall, DHCP server, DNS server, time source, and log collector. Two WireGuard tunnels connect `server` to a hub instance in AWS, with no NAT in between. Routes across them are learned over eBGP, wg0 is preferred by policy, and BFD moves traffic to wg1 within about a second if wg0 dies. The AWS side is created from CloudFormation, stopped between sessions, and deleted when a lab is done.
 
 ```
           AWS us-east-1 · VPC 10.1.0.0/16 (CloudFormation stack: frr-lab)
@@ -32,7 +34,7 @@ Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC joined to the lab by a Wir
  └───────────────────┬──────────────────────────────────┘
                      │  WireGuard: wg0 10.99.0.0/30 (primary)
                      │             wg1 10.99.0.4/30 (backup)
-                     │  eBGP over both · server starts them
+                     │  eBGP + BFD over both · server starts them
                   Internet
                      │
           VirtualBox NAT (10.0.2.2)
@@ -44,7 +46,7 @@ Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC joined to the lab by a Wir
  │  enp0s8  10.0.0.1/24  zone: internal                 │
  │  wg0     10.99.0.2    → hub, primary                 │
  │  wg1     10.99.0.6    → hub, backup                  │
- │  • FRRouting  eBGP AS 65001, advertises 10.0.0.0/24  │
+ │  • FRRouting  eBGP AS 65001 + BFD                    │
  │                                                      │
  │  • firewalld   zones + int2ext forwarding policy     │
  │  • dnsmasq     DHCP 10.0.0.100–.200, DNS for         │
@@ -67,70 +69,72 @@ Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC joined to the lab by a Wir
 | Host | Where | Role | Interfaces | Access |
 |---|---|---|---|---|
 | `server` | VirtualBox | Router, NAT, firewall, DHCP, DNS, NTP, log collector, VPN endpoint, BGP speaker (AS 65001) | `enp0s3` NAT uplink · `enp0s8` 10.0.0.1/24 · `wg0` 10.99.0.2 · `wg1` 10.99.0.6 | `ssh server` (port 2222, key auth) |
-| `client` | VirtualBox | Lab workstation | `enp0s3` 10.0.0.139 (DHCP reservation) | `ssh client` (`ProxyJump server`) |
+| `client` | VirtualBox | Lab workstation, test traffic source | `enp0s3` 10.0.0.139 (DHCP reservation) | `ssh client` (`ProxyJump server`) |
 | `hub` | AWS, public subnet | VPN endpoint, router into the VPC, BGP speaker (AS 65002) | private IP in 10.1.0.0/24 + public IP · `wg0` 10.99.0.1 · `wg1` 10.99.0.5 | SSM Session Manager (no SSH) |
 | `app` | AWS, private subnet | Test target in the cloud | private IP in 10.1.1.0/24 only | `ssh -J server ec2-user@<app IP>`, through the tunnel |
 
-**Stack:** RHEL 10.2 · VirtualBox · NetworkManager (`nmcli`) · firewalld / nftables · dnsmasq · chrony · rsyslog · tcpdump · systemd · **Routing:** FRRouting (BGP) · **AWS:** CloudFormation · VPC · EC2 (Graviton) · IAM · SSM · WireGuard
+**Stack:** RHEL 10.2 · VirtualBox · NetworkManager · firewalld / nftables · dnsmasq · chrony · rsyslog · systemd · **Routing:** FRRouting (BGP, BFD) · WireGuard · **Analysis:** tcpdump · Wireshark · **AWS:** CloudFormation · VPC · EC2 (Graviton) · IAM · SSM
 
 ---
 
 ## The plan
 
-### Phase 1: Linux and networking
-Build a real network, and understand every packet that crosses it.
+Three tracks, worked in parallel. Each new build becomes a lab; tests and experiments on an existing build become parts of that lab.
 
-- [x] Two-host routed network with DHCP, DNS, and NAT
-- [x] Break-and-fix: forwarding, NAT
-- [x] Break-and-fix: packet loss, MTU
-- [ ] **Dynamic routing with FRRouting**
-  - [x] eBGP between the lab and AWS over two tunnels, primary/backup by policy → [Lab 03](lab-03-bgp/)
-  - [ ] Failover: hold timers vs BFD, measured
-  - [ ] OSPF over the same tunnels, compared with BGP
-  - [ ] A small leaf-spine data-center fabric
-- [ ] **Python automation** that pulls state from every device and checks it against the intended design
+### Networking
+Build real networks and understand every packet that crosses them.
 
-### Phase 2: Cloud *(now)*
-Extend the lab into AWS, so home and cloud act like one network. → [Lab 02](lab-02-aws-vpn/)
+- [x] Two-host routed network with DHCP, DNS, and NAT → [Lab 01](lab-01-mini-network/)
+- [x] Break-and-fix: forwarding, NAT, packet loss, MTU → [Lab 01](lab-01-mini-network/)
+- [x] Site-to-site WireGuard VPN into AWS, defined in CloudFormation → [Lab 02](lab-02-aws-vpn/)
+- [x] eBGP over two tunnels, primary/backup by policy → [Lab 03](lab-03-dynamic-routing/)
+- [x] Failover measured: hold timers vs BFD, 158 s → ≈ 1 s → [Lab 03](lab-03-dynamic-routing/failover.md)
+- [ ] OSPF over the same tunnels, compared with BGP
+- [ ] VPN challenges: overlapping address ranges, NAT traversal, AWS's source/destination check, MTU inside a tunnel → [Lab 02](lab-02-aws-vpn/)
+- [ ] A leaf-spine data-center fabric in containerlab, BGP everywhere
+- [ ] Real layer 2 on hardware: VLANs, trunks, and spanning tree on a managed switch
 
-- [x] VPC, subnets, routes, and instances defined in one CloudFormation template
-- [x] **WireGuard tunnel** from `server` to a small hub instance in an AWS VPC
-- [x] Routing across the tunnel in both directions: lab ↔ private cloud subnet
-- [ ] Problems to work through on purpose: overlapping address ranges, NAT traversal, AWS's source/destination check, and MTU inside a tunnel
+### Automation
+Stop checking the network by hand.
 
-### Phase 3: Security
-Attack everything built in Phases 1 and 2, detect it, and clean it up.
+- [ ] **Network state checker in Python:** pull live state from every router (FRR JSON, WireGuard), compare it against the intended design in YAML, and flag drift. Then rerun the failover test and catch it automatically
+- [ ] Metrics and dashboards: Prometheus + Grafana scraping every box
+- [ ] Rewrite the collector in C, for speed and practice
 
-- [ ] **Attack:** a Kali VM scanning and exploiting intentionally vulnerable targets on the lab network
-- [ ] **Detect:** an IDS (Suricata or Zeek) on `server`, since all traffic already passes through it, plus a SIEM collecting logs from every machine
-- [ ] **Respond:** find how the attacker got in, remove them, and close the hole. Practice with safe stand-ins first (EICAR, Atomic Red Team)
+### Security
+Attack what's been built, detect it, and clean it up. Only my own machines and my own AWS account.
+
+- [ ] **Detection lab:** Suricata on `server` (all traffic already passes through it), alerts into the central log, attacks from `client`, and a detection for each attack
+- [ ] **Cloud attack and detect:** leaked credentials, an over-permissive IAM role, SSRF against the instance metadata service; find each one in CloudTrail
+- [ ] **BGP security:** a deliberate route hijack between the lab and AWS, stopped with prefix filtering and session authentication
+- [ ] **Respond:** find how an attacker got in, remove them, close the hole (EICAR and Atomic Red Team as safe stand-ins)
+- [ ] Close open findings: FRR running outside SELinux confinement, FRR's routing events missing from the central log
 
 ---
 
 ## Where it's headed
 
-A rough sketch of the lab once all three phases are in place:
-
 ```
                          Internet
                             │
                 ┌───────────┴───────────┐
-                │        server         │──── WireGuard ────► AWS VPC
-                │ router · NAT · fw     │                    ├─ hub (public subnet)
-                │ DHCP · DNS · NTP      │                    └─ app server (private)
+                │        server         │══ WireGuard × 2 ══► AWS VPC
+                │ router · NAT · fw     │   eBGP + BFD        ├─ hub (public subnet)
+                │ DHCP · DNS · NTP      │                     └─ app (private subnet)
                 │ IDS · log collector   │
                 └───┬──────────────┬────┘
                     │              │
               labnet 10.0.0.0/24   │   routing lab (containerlab + FRR)
                     │              │      spine1 ── spine2
-         ┌──────────┼─────────┐    │        │  ╲  ╱  │
-         │          │         │    │        │   ╳    │      BGP everywhere
-      client     UNO Q      Kali   │      leaf1   leaf2
-      (RHEL)   (Debian +  (attacker)          │       │
-               STM32)                       hosts   hosts
+              ┌─────┴─────┐        │        │  ╲  ╱  │
+              │           │        │        │   ╳    │      BGP everywhere
+           client       Kali       │      leaf1   leaf2
+           (RHEL)    (attacker)              │       │
+                                           hosts   hosts
 
       monitoring: Prometheus + Grafana scraping every box
       automation: Python checks for "is the network what I designed?"
+      detection:  Suricata alerts + logs from every machine in one place
 ```
 
 Hardware comes later: the plan is to move from VirtualBox on a laptop to a small always-on mini PC running Proxmox, plus a managed switch for real VLANs.
