@@ -1,7 +1,7 @@
 # Lab 03: BGP over WireGuard: the build
 > The tunnel from Lab 02 no longer has a single static route in it. Every route between the lab and AWS is now learned over BGP, across two tunnels, with one chosen as primary by policy.
 
-**Goal:** take the Lab 02 VPN, remove every route WireGuard was adding on its own, and make FRRouting's BGP carry them instead. Then add a second tunnel so there's a backup path to fail over to (that's Lab 04 *(next)*).
+**Goal:** take the Lab 02 VPN, remove every route WireGuard was adding on its own, and make FRRouting's BGP carry them instead. Then add a second tunnel so there's a backup path to fail over to (that's [Lab 04](../lab-04-failover/)).
 
 ```
  laptop (VirtualBox)                                    AWS us-east-1 · VPC 10.1.0.0/16
@@ -259,7 +259,7 @@ Both VMs had been restored from saved state again and were days behind. `server`
 | What each side may send | anything in `AllowedIPs` | **one prefix**, enforced by prefix-lists |
 | Default behavior with 2 equal paths | n/a | **ECMP**, load-shared per flow |
 
-**Next:** Lab 04 *(next)* breaks wg0 without telling anyone (drop its UDP silently, the way a real path dies) and measures failover: default 180 s hold timer → tuned 3/9 s → BFD.
+**Next:** [Lab 04](../lab-04-failover/) breaks wg0 without telling anyone (drop its UDP silently, the way a real path dies) and measures failover: 158 s with the default hold timer, about 1 s with BFD.
 
 ---
 

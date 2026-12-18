@@ -2,9 +2,9 @@
 
 Replacing the static routes hidden inside Lab 02's VPN config with BGP: two tunnels between the lab and AWS, every route learned from a routing protocol, and one path chosen as primary by policy.
 
-← [homelab](../) · [Lab 02](../lab-02-aws-vpn/) · Lab 04 *(next)*
+← [Network Labs](../) · [Lab 02](../lab-02-aws-vpn/) · [Lab 04](../lab-04-failover/) →
 
-> Built. `client` reaches `app` over routes learned by BGP, with wg0 as primary and wg1 as backup. Breaking it is Lab 04 *(next)*.
+> Built. `client` reaches `app` over routes learned by BGP, with wg0 as primary and wg1 as backup. Breaking it is [Lab 04](../lab-04-failover/).
 
 ---
 
