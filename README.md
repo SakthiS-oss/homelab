@@ -5,12 +5,21 @@ A home lab for learning network engineering, automation, and security by buildin
 > Every lab follows the same pattern: **build it, break it, prove what happened** with packet captures and real numbers, then record where it cracked.
 
 **Labs:**
-- [Lab 01: A Small Network](lab-01-mini-network/): two RHEL VMs, one routing for the other, broken on purpose four ways, including an MTU black hole caused by post-quantum TLS handshakes
-- [Lab 02: Site-to-Site VPN to AWS](lab-02-aws-vpn/): a WireGuard tunnel from the lab into a private AWS subnet, deployed with CloudFormation *(challenges next)*
-- [Lab 03: BGP over WireGuard](lab-03-bgp/): eBGP over two tunnels with FRRouting, then a silent failure that cost **158 s** of traffic with default BGP and **≈ 1 s** with BFD
-- [Lab 04: Network Automation](lab-04-automation/): a Python tool that checks the live network against a YAML design every minute. It caught a silent failover, then an unplanned one where **both tunnels kept dropping**
+- [Lab 01: A Small Network](lab-01-mini-network/README.md): two RHEL VMs, one routing for the other, broken on purpose four ways, including an MTU black hole caused by post-quantum TLS handshakes
+- [Lab 02: Site-to-Site VPN to AWS](lab-02-aws-vpn/README.md): a WireGuard tunnel from the lab into a private AWS subnet, deployed with CloudFormation *(challenges next)*
+- [Lab 03: BGP over WireGuard](lab-03-bgp/README.md): eBGP over two tunnels with FRRouting, then a silent failure that cost **158 s** of traffic with default BGP and **≈ 1 s** with BFD
+- [Lab 04: Network Automation](lab-04-automation/README.md): a Python tool that checks the live network against a YAML design every minute. It caught a silent failover, then an unplanned one where **both tunnels kept dropping**
 
 **Up next:** observability and SLOs with Prometheus and Grafana, then a detection lab.
+
+**Every lab folder is laid out the same way:**
+
+| | |
+|---|---|
+| `README.md` | what it is, results, design decisions, and status |
+| `build.md` | how it was built, step by step, and where it cracked |
+| `challenge-N-topic.md` | breaking it on purpose and proving what happened |
+| `captures/` · `screenshots/` | the evidence |
 
 ---
 
@@ -86,20 +95,21 @@ Three tracks, worked in parallel. Each new build becomes a lab; tests and experi
 ### Networking
 Build real networks and understand every packet that crosses them.
 
-- [x] Two-host routed network with DHCP, DNS, and NAT → [Lab 01](lab-01-mini-network/)
-- [x] Break-and-fix: forwarding, NAT, packet loss, MTU → [Lab 01](lab-01-mini-network/)
-- [x] Site-to-site WireGuard VPN into AWS, defined in CloudFormation → [Lab 02](lab-02-aws-vpn/)
-- [x] eBGP over two tunnels, primary/backup by policy → [Lab 03](lab-03-bgp/)
-- [x] Failover measured: hold timers vs BFD, 158 s → ≈ 1 s → [Lab 03](lab-03-bgp/challenge1.md)
+- [x] Two-host routed network with DHCP, DNS, and NAT → [Lab 01](lab-01-mini-network/README.md)
+- [x] Break-and-fix: forwarding, NAT, packet loss, MTU → [Lab 01](lab-01-mini-network/README.md)
+- [x] Site-to-site WireGuard VPN into AWS, defined in CloudFormation → [Lab 02](lab-02-aws-vpn/README.md)
+- [x] eBGP over two tunnels, primary/backup by policy → [Lab 03](lab-03-bgp/README.md)
+- [x] Failover measured: hold timers vs BFD, 158 s → ≈ 1 s → [Lab 03](lab-03-bgp/challenge-1-failover.md)
 - [ ] OSPF over the same tunnels, compared with BGP
-- [ ] VPN challenges: overlapping address ranges, NAT traversal, AWS's source/destination check, MTU inside a tunnel → [Lab 02](lab-02-aws-vpn/)
+- [ ] VPN challenges: overlapping address ranges, NAT traversal, AWS's source/destination check, MTU inside a tunnel → [Lab 02](lab-02-aws-vpn/README.md)
 - [ ] A leaf-spine data-center fabric in containerlab, BGP everywhere
 - [ ] Real layer 2 on hardware: VLANs, trunks, and spanning tree on a managed switch
 
 ### Automation
 Stop checking the network by hand.
 
-- [x] **Network state checker in Python:** pull live state from `server` (FRR JSON, WireGuard), compare it against the intended design in YAML, and flag drift. Rerun the failover test and catch it automatically → [Lab 04](lab-04-automation/)
+- [x] **Network state checker in Python:** pull live state from `server` (FRR JSON, WireGuard), compare it against the intended design in YAML, and flag drift. Rerun the failover test and catch it automatically → [Lab 04](lab-04-automation/README.md)
+- [x] Start and stop the lab with one command, tests in GitHub Actions → [Lab 04](lab-04-automation/README.md)
 - [ ] Run the checker against the AWS hub too, not just `server`
 - [ ] **Observability and SLOs:** Prometheus, Grafana, and Alertmanager across the lab, an SLO for reaching the app, alerts on tunnel, BGP, and BFD health, and a postmortem of a real failure
 - [ ] Rewrite the collector in C, for speed and practice
@@ -111,7 +121,7 @@ Attack what's been built, detect it, and clean it up. Only my own machines and m
 - [ ] **Cloud attack and detect:** leaked credentials, an over-permissive IAM role, SSRF against the instance metadata service; find each one in CloudTrail
 - [ ] **BGP security:** a deliberate route hijack between the lab and AWS, stopped with prefix filtering and session authentication
 - [ ] **Respond:** find how an attacker got in, remove them, close the hole (EICAR and Atomic Red Team as safe stand-ins)
-- [x] Get FRR's BGP and BFD events into the journal on `server` → [Lab 04](lab-04-automation/)
+- [x] Get FRR's BGP and BFD events into the journal on `server` → [Lab 04](lab-04-automation/README.md)
 - [ ] Close the open finding: FRR running outside SELinux confinement
 
 ---

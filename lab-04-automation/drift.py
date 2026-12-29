@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Compare live FRR and WireGuard state to an intended design and report drift.
 
-  sudo python3 drift.py                  check the live network
-  python3 drift.py --from baseline       check a saved capture
+  sudo python3 drift.py                       check the live network
+  python3 drift.py --from captures/baseline   check a saved capture
 
 Exit codes: 0 = matches the design, 1 = drift, 2 = could not check.
 """

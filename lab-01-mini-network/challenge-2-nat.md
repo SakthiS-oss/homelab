@@ -1,8 +1,8 @@
-# Challenge 2: Turn Off NAT
+# Lab 01, Challenge 2: Turn off NAT
 
 > Challenge 1 broke **routing**: packets never left `server`. This one breaks **translation**: packets leave just fine, and the replies can't find their way back.
 
-← [Lab 01](lab1.md) · [Challenge 1](challenge1.md)
+← [Lab 01](README.md) · Previous: [Challenge 1](challenge-1-forwarding.md) · Next: [Challenge 3](challenge-3-packet-loss.md)
 
 ---
 

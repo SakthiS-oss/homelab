@@ -2,9 +2,9 @@
 
 Extending the Lab 01 network into a private AWS subnet over WireGuard, so a VM on my laptop and an instance in the cloud can reach each other by private address, with no NAT in between.
 
-← [homelab](../) · [Lab 01](../lab-01-mini-network/)
+← [homelab](../README.md) · Previous: [Lab 01](../lab-01-mini-network/README.md) · Next: [Lab 03](../lab-03-bgp/README.md)
 
-> The build works: `client` reaches `app` by private address, and `app` sees `client`'s real IP. The challenges come next.
+> **Build complete, challenges not started.** `client` reaches `app` by private address, and `app` sees `client`'s real IP.
 
 ---
 
@@ -36,6 +36,31 @@ Extending the Lab 01 network into a private AWS subnet over WireGuard, so a VM o
 
 ---
 
+## Results
+
+| Check | Result |
+|---|---|
+| `client` → `app` | reachable by private address, through the tunnel |
+| What `app` sees | `client`'s real address, `10.0.0.139`: no NAT in between |
+| What the internet sees | only UDP between two endpoints |
+| Ports open to the internet | one: UDP 51820, from my IP only |
+
+---
+
+## Contents
+
+| Part | What happens | Key lesson |
+|---|---|---|
+| [**The build**](build.md) | Deploy the stack, configure WireGuard on both ends, route the lab ↔ VPC both ways, give the tunnel its own firewalld zone | **A VPN is routing plus a firewall zone.** `app` logged `client`'s real address; outside the tunnel, the internet saw only UDP between two endpoints |
+| **Challenge 1:** Source/dest check ⏳ | Turn the check back on for `hub` | ⏳ |
+| **Challenge 2:** Missing return route ⏳ | Remove the VPC route back to `10.0.0.0/24` | ⏳ |
+| **Challenge 3:** No keepalive ⏳ | Remove `PersistentKeepalive` and measure how long the NATs keep the tunnel alive | ⏳ |
+| **Challenge 4:** MTU inside a tunnel ⏳ | Full-size packets through WireGuard's 1420-byte interface (Lab 01's Challenge 4, but real) | ⏳ |
+| **Challenge 5:** Overlapping ranges ⏳ | Build the VPC as `10.0.0.0/16`, the same range as the lab | ⏳ |
+| **Challenge 6:** Allowlisting by IP ⏳ | Lock WireGuard to my home IP, then move networks | ⏳ |
+
+---
+
 ## Design decisions
 
 | Decision | Why |
@@ -49,14 +74,9 @@ Extending the Lab 01 network into a private AWS subnet over WireGuard, so a VM o
 | **Keys and `wg0.conf` written by hand** | The template installs WireGuard but doesn't configure it. Writing the config is the part worth learning. |
 | **Everything in one CloudFormation stack** | Create it for a session, delete it after. Nothing gets left running by accident. |
 
-### Cost guardrails
-- Two `t4g.micro` instances plus one public IPv4 address: a few cents per hour while the stack exists. (`t4g.nano` is cheaper, but this account's free plan doesn't allow it; see the build.)
-- **The stack is deleted after every session.** That removes every billable resource.
-- A **$5 monthly AWS Budget** with an email alert, created by hand outside the stack, so deleting the stack doesn't delete the alarm.
-
 ---
 
-## Deploying
+## Running it
 
 The whole environment is [`vpn-lab.yaml`](vpn-lab.yaml): VPC, two subnets, an internet gateway, route tables, security groups, an SSM role, and both instances (18 resources).
 
@@ -72,19 +92,11 @@ CloudFormation → **Create stack** → upload `vpn-lab.yaml` → acknowledge IA
 
 Outputs: `HubPublicIp` (the WireGuard endpoint), `AppPrivateIp` (the test target, with a small web server on port 8080), and an `aws ssm start-session` command for the hub.
 
----
+### Cost guardrails
 
-## Contents
-
-| Part | What happens | Key lesson |
-|---|---|---|
-| [**The build**](lab2.md) | Deploy the stack, configure WireGuard on both ends, route the lab ↔ VPC both ways, give the tunnel its own firewalld zone | **A VPN is routing plus a firewall zone.** `app` logged `client`'s real address; outside the tunnel, the internet saw only UDP between two endpoints |
-| **Challenge 1:** Source/dest check ⏳ | Turn the check back on for `hub` | ⏳ |
-| **Challenge 2:** Missing return route ⏳ | Remove the VPC route back to `10.0.0.0/24` | ⏳ |
-| **Challenge 3:** No keepalive ⏳ | Remove `PersistentKeepalive` and measure how long the NATs keep the tunnel alive | ⏳ |
-| **Challenge 4:** MTU inside a tunnel ⏳ | Full-size packets through WireGuard's 1420-byte interface (Lab 01's Challenge 4, but real) | ⏳ |
-| **Challenge 5:** Overlapping ranges ⏳ | Build the VPC as `10.0.0.0/16`, the same range as the lab | ⏳ |
-| **Challenge 6:** Allowlisting by IP ⏳ | Lock WireGuard to my home IP, then move networks | ⏳ |
+- Two `t4g.micro` instances plus one public IPv4 address: a few cents per hour while the stack exists. (`t4g.nano` is cheaper, but this account's free plan doesn't allow it; see the build.)
+- **The stack is deleted after every session.** That removes every billable resource.
+- A **$5 monthly AWS Budget** with an email alert, created by hand outside the stack, so deleting the stack doesn't delete the alarm.
 
 ---
 
@@ -93,6 +105,15 @@ Outputs: `HubPublicIp` (the WireGuard endpoint), `AppPrivateIp` (the test target
 - **AWS:** VPC design, subnets and route tables, internet gateways, security groups, EC2, IAM roles, SSM Session Manager, IMDSv2, CloudFormation, AWS Budgets
 - **Networking:** WireGuard, site-to-site routing, NAT traversal, MTU and MSS inside tunnels, address planning
 - **Security:** minimal exposure (one UDP port, from one IP), no internet-facing SSH, least-privilege instance roles
+
+---
+
+## Best cracks
+
+The full list is in [the build](build.md#where-it-cracked). These taught the most:
+
+- **The clock was 18 days behind, and it broke TLS.** A VM resumed from a saved state rejected Red Hat's certificate status as expired. Now the VMs get shut down, not saved.
+- **`t4g.nano` isn't allowed on a free-plan account.** The stack rolled back with several failures, and only one was real. The rest were side effects.
 
 ---
 
@@ -112,8 +133,8 @@ Outputs: `HubPublicIp` (the WireGuard endpoint), `AppPrivateIp` (the test target
 
 ```
 lab-02-aws-vpn/
-├── README.md      ← you are here
-├── lab2.md        the build
-├── vpn-lab.yaml   CloudFormation template for the whole AWS side
-└── screenshots/   00–20
+├── README.md       ← you are here
+├── build.md        the build
+├── vpn-lab.yaml    CloudFormation template for the whole AWS side
+└── screenshots/    00–20
 ```

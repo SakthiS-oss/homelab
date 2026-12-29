@@ -1,9 +1,14 @@
-# Challenge 4: MTU mismatch
+# Lab 01, Challenge 4: MTU mismatch
+
 > I shrank one link and nothing broke. I shrank another and the network card froze. The third try finally made a black hole, and the first thing to fall into it was the TLS handshake.
 
-This challenge covers MTU, fragmentation, the DF ("don't fragment") bit, path MTU discovery (PMTUD), PMTUD black holes, TCP MTU probing, and MSS clamping. MSS clamping is exactly what the WireGuard tunnel in Phase 2 will need, since WireGuard's default MTU is 1420.
+← [Lab 01](README.md) · Previous: [Challenge 3](challenge-3-packet-loss.md) · Next: [Quick checks](quick-checks.md)
 
-### Baseline (from `client`)
+---
+
+This challenge covers MTU, fragmentation, the DF ("don't fragment") bit, path MTU discovery (PMTUD), PMTUD black holes, TCP MTU probing, and MSS clamping. MSS clamping is exactly what the WireGuard tunnel in Lab 02 will need, since WireGuard's default MTU is 1420.
+
+## Baseline (from `client`)
 
 ![baseline ping](screenshots/50-c4-baseline-ping.png)
 ![baseline download](screenshots/51-c4-baseline-download.png)

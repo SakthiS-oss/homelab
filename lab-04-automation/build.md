@@ -1,32 +1,10 @@
-# Lab 04: Network Automation
+# Lab 04: Build
 
-In Lab 03 I built two WireGuard tunnels to AWS with BGP choosing between them. When the primary failed, the backup took over in about a second, and nothing told me it had happened. The app kept working, so from the outside the network looked healthy while it was one failure away from an outage.
+> A Python tool now compares the live network to a written design every minute. It caught the failover I caused, and then one I didn't.
 
-This lab fixes that. I wrote down what the network is supposed to look like in a YAML file, and a Python tool compares the live network to it every minute and reports any difference.
+← [Lab 04](README.md)
 
-## Results
-
-| Test | Result |
-|---|---|
-| Healthy network | `OK`, exit code 0 |
-| Primary tunnel silently blocked | Traffic back on the backup after **1.06 s**; drift logged at the next check, 21 s after the block |
-| Primary restored | Reported as recently restarted, then `OK` |
-| Unplanned link trouble | Caught both tunnels flapping during a test, with the route to AWS missing |
-
-This is what it logged by itself during the final failover:
-
-```
-14:42:00  OK: the network matches the design
-14:43:01  DRIFT: 4 difference(s)
-            - BGP 10.99.0.1: expected Established, got Connect
-            - BFD 10.99.0.1 status: expected up, got down
-            - Route 10.1.0.0/16 best path: expected 10.99.0.1, got 10.99.0.5
-            - Route 10.1.0.0/16: path via 10.99.0.1 is missing
-14:44:00  DRIFT: 3 difference(s)
-14:45:00  DRIFT: 1 difference(s)
-            - BGP 10.99.0.1: session restarted 48s ago
-14:46:01  OK: the network matches the design
-```
+---
 
 ## How it works
 
@@ -43,9 +21,21 @@ routes:
 
 The exit code is 0 for a match, 1 for drift, and 2 when the check itself couldn't run. Keeping 1 and 2 separate means a broken check never looks like a healthy network.
 
-It can also read a saved capture with `--from`, so I can test changes to the tool without touching the network. The repo has three: `baseline`, `failover`, and `all-down`.
+It can also read a saved capture with `--from`, so I can test changes to the tool without touching the network. The repo has three in [`captures/`](captures/): `baseline`, `failover`, and `all-down`.
 
 A systemd timer runs the tool every minute and sends the output to the journal. When there is drift, `drift.service` shows as failed, which gives Lab 05 something to alert on. The service runs as root, so it uses a root-owned copy in `/usr/local/lib/drift` instead of the one in my home folder, which my normal user can edit.
+
+---
+
+## Starting and stopping the lab
+
+Every session used to begin with the same manual steps: start the instances, look up the hub's new public IP, update the security group for my current IP, and fix two WireGuard configs. `lab.py up` does all of it and finishes only when `drift.py` says `OK`. `lab.py down` stops the instances.
+
+The risky step is the stack update, because in [Lab 03](../lab-03-bgp/challenge-1-failover.md#changing-one-parameter-replaced-both-instances) one replaced both instances. The script creates a change set, reads what it would do, and deletes it if anything except the hub's security group would change.
+
+The same rule is covered by tests that run on GitHub after every push to this lab, along with `drift.py` against all three captures.
+
+---
 
 ## Breaking it
 
@@ -58,6 +48,8 @@ sudo nft 'table inet lab04break {
 ```
 
 A ping from the lab to the app every 100 ms showed a single gap of 1,061 ms, and then the backup carried the traffic. The app was fine, and the tool reported four differences.
+
+---
 
 ## Where it cracked
 
@@ -92,15 +84,11 @@ Two details in FRR's JSON would have made the tool wrong:
 - `peerState` says `OK` even when the BGP session is down. The field to check is `state`.
 - `locPrf` is left out when a path uses the default. The primary path has no local preference in the output, so the tool has to fill in `defaultLocPrf`.
 
-## Limits
+---
 
-The tool checks one side, from `server`. It checks the route BGP chose, not the kernel's routing table, and it doesn't test the app itself. Lab 05 adds that with real monitoring and alerts.
+## Still unfinished
 
-## Files
-
-| File | What it is |
-|---|---|
-| `intended.yaml` | The design |
-| `drift.py` | The checker |
-| `drift.service`, `drift.timer` | Runs it every minute |
-| `baseline/`, `failover/`, `all-down/` | Saved captures for testing |
+- [ ] Run `lab.py up` against the real lab (so far tested only against a fake AWS and server)
+- [ ] Explain the one BFD drop at 14:28:09 that hit only wg0
+- [ ] Run the checker on the hub too
+- [ ] Check the kernel's routing table and the app, not just BGP's choice

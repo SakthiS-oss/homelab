@@ -1,8 +1,8 @@
-# Challenge 3: Packet Loss
+# Lab 01, Challenge 3: Packet loss
 
 > Challenges 1 and 2 broke the network outright. This one only makes it *unreliable*: a small share of packets just disappear. It turned out to be the most dramatic result so far.
 
-← [Lab 01](lab1.md) · [Challenge 1](challenge1.md) · [Challenge 2](challenge2.md)
+← [Lab 01](README.md) · Previous: [Challenge 2](challenge-2-nat.md) · Next: [Challenge 4](challenge-4-mtu.md)
 
 ---
 

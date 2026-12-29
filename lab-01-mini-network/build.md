@@ -1,6 +1,8 @@
-# Lab 01: A Small Network, Imperfectly Built
+# Lab 01: Build
 
-> TLDR: I built a small two-machine network on RHEL 10.2 VMs, where one server acts as the entire network for a client: it hands out IP addresses over DHCP with dnsmasq, answers DNS queries, and routes and NATs the client’s traffic to the internet using firewalld zones and policies.
+> I built a small two-machine network on RHEL 10.2 VMs, where one server acts as the entire network for a client: it hands out IP addresses over DHCP with dnsmasq, answers DNS queries, and routes and NATs the client’s traffic to the internet using firewalld zones and policies.
+
+← [Lab 01](README.md) · Next: [Challenge 1](challenge-1-forwarding.md)
 
 ---
 
@@ -125,8 +127,20 @@ sudo nmcli con up lab
 
 ---
 
-## Where it cracked
+## The DHCP exchange
 
+All four steps, captured on `server` after deleting `client`'s old lease so it had to start from scratch:
+
+```bash
+sudo tcpdump -l -n -v -i enp0s8 port 67 or port 68 | grep -E "^[0-9]|DHCP-Message"
+```
+![DHCP exchange](screenshots/22-dhcp-exchange.png)
+
+**Discover → Offer → Request → ACK** in about 24 milliseconds.
+
+---
+
+## Where it cracked
 
 ### A kernel update hid in my package install
 Installing `kernel-modules-extra` (which provides `netem`) pulled in a **newer kernel** (`211.74.1`) while I was still running `211.7.3`, so the module wouldn't load until I rebooted. The same screenshot showed a second problem: **`enp0s8` didn't exist**, because I'd never enabled the second adapter on `server`.
@@ -177,28 +191,15 @@ Error: Connection activation failed: No suitable device found for this connectio
 - `server` shows up as `server.umd.edu`, because VirtualBox's NAT passed along my campus network's domain.
 
 
-
-## The DHCP exchange
-
-All four steps, captured on `server` after deleting `client`'s old lease so it had to start from scratch:
-
-```bash
-sudo tcpdump -l -n -v -i enp0s8 port 67 or port 68 | grep -E "^[0-9]|DHCP-Message"
-```
-![DHCP exchange](screenshots/22.png)
-
-**Discover → Offer → Request → ACK** in about 24 milliseconds.
 ---
 
-## Next Goals
+## Still unfinished
 
-- [ ] Regenerate `client`'s MAC address
-- [ ] Read up on `rp_filter`, and when strict mode breaks things
-- [ ] Break-and-fix challenges:
-  - [ ] Remove `int2ext` and trace where packets stop
-  - [ ] Turn off masquerade and inspect source IPs on `enp0s3`
-  - [ ] Hand out a wrong router via DHCP
-  - [ ] Compare a stopped DNS service with a firewall-blocked one
-  - [ ] 10% packet loss with `netem`, and watch the retransmits
-  - [ ] MTU mismatch
-
+- [x] ~~Remove `int2ext` and trace where packets stop~~ ([Challenge 1](challenge-1-forwarding.md))
+- [x] ~~Turn off masquerade and inspect source IPs on `enp0s3`~~ ([Challenge 2](challenge-2-nat.md))
+- [x] ~~10% packet loss with `netem`, and watch the retransmits~~ ([Challenge 3](challenge-3-packet-loss.md))
+- [x] ~~MTU mismatch~~ ([Challenge 4](challenge-4-mtu.md))
+- [x] ~~Regenerate `client`'s MAC address~~ ([Quick checks](quick-checks.md))
+- [x] ~~Read up on `rp_filter`, and when strict mode breaks things~~ ([Quick checks](quick-checks.md))
+- [ ] Hand out a wrong router via DHCP
+- [ ] Compare a stopped DNS service with a firewall-blocked one

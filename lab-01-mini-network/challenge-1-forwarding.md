@@ -1,8 +1,12 @@
-# Challenge 1: Remove the forwarding policy
+# Lab 01, Challenge 1: Remove the forwarding policy
+
 > Before I broke anything on purpose, it broke on its own after a reboot. That's in here too.
 
+← [Lab 01](README.md) · Previous: [Build](build.md) · Next: [Challenge 2](challenge-2-nat.md)
 
-### The break
+---
+
+## The break
 The `int2ext` policy is what allows lab traffic to pass through `server` to the internet. I disabled it by removing its egress zone, and turned on logging for every packet the firewall refuses:
 
 ```bash
@@ -18,7 +22,7 @@ sudo tcpdump -l -n -i enp0s8 icmp     # lab side
 sudo tcpdump -l -n -i enp0s3 icmp     # internet side
 ```
 
-### Symptoms (from `client`)
+## Symptoms (from `client`)
 
 ![client tests broken](screenshots/26-c1-client-tests-broken.png)
 
@@ -28,7 +32,7 @@ sudo tcpdump -l -n -i enp0s3 icmp     # internet side
 | `ping 1.1.1.1` | ❌ `From 10.0.0.1 icmp_seq=1 Packet filtered` |
 | `curl -I https://example.com` | ❌ `Failed to connect ... after 40 ms` |
 
-### Investigation
+## Investigation
 
 **1. Where do packets stop?**
 
@@ -74,7 +78,7 @@ firewalld **rejects** rather than silently dropping, so it sends client an ICMP 
 
 **A subtle detail:** DNS kept working the whole time. `curl` resolved `example.com` without a problem, because client asks `server`'s dnsmasq (traffic *to* server, allowed), and dnsmasq looks up the answer from `server` itself (server's own outbound traffic, not forwarded). **"DNS resolves but I can't connect" is a strong hint the problem is forwarding or the firewall, not DNS.**
 
-### The fix
+## The fix
 
 ```bash
 sudo firewall-cmd --permanent --policy int2ext --add-egress-zone external
@@ -82,7 +86,7 @@ sudo firewall-cmd --reload
 sudo firewall-cmd --set-log-denied=off
 ```
 
-### After the fix
+## After the fix
 
 ![after: client](screenshots/27-c1-after-client.png)
 
@@ -104,7 +108,7 @@ It's the same packet, with the source address rewritten from client's to server'
 
 ---
 
-## Where it cracked (Part 2)
+## Where it cracked
 
 ### It worked until I rebooted
 After rebooting `server`, dnsmasq was dead:
@@ -152,7 +156,7 @@ I pressed Enter partway through the `sh -c '...'` command. The quote was still o
 ### DHCP had two forms
 The first capture showed only **Request then ACK**. Client remembered its old lease and asked to keep it, skipping Discover and Offer. After deleting the lease, I got the full exchange:
 
-![DHCP exchange](screenshots/22.png)
+![DHCP exchange](screenshots/22-dhcp-exchange.png)
 
 ### Missing last line in a piped capture
 `tcpdump ... | grep` showed Discover, Offer, and Request, but no ACK. When tcpdump's output goes into a pipe, it buffers lines instead of printing each one immediately.
@@ -189,4 +193,4 @@ Along with the machine ID, registration, and MAC address, that's the fourth piec
 - [x] ~~Read up on `rp_filter`~~ ([quick checks](quick-checks.md))
 - [x] ~~Explain the stray `port unreachable` line~~: dnsmasq was also asking UMD's DNS ([quick checks](quick-checks.md#5-dnsmasq-was-asking-umd-too))
 
-The other challenges moved to their own writeups, and two were skipped along the way: [Challenge 2](challenge2.md) (NAT off), [Challenge 3](challenge3.md) (packet loss), [Challenge 4](challenge4.md) (MTU).
+The other challenges moved to their own writeups, and two were skipped along the way: [Challenge 2](challenge-2-nat.md) (NAT off), [Challenge 3](challenge-3-packet-loss.md) (packet loss), [Challenge 4](challenge-4-mtu.md) (MTU).

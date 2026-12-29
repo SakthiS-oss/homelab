@@ -1,5 +1,10 @@
-# Quick checks and fixes
+# Lab 01: Quick checks and fixes
+
 > Eleven small loose ends from Lab 01. Most took a few minutes. One turned up a clock that was five days behind.
+
+← [Lab 01](README.md) · Previous: [Challenge 4](challenge-4-mtu.md)
+
+---
 
 | # | Item | Result |
 |---|---|---|
@@ -191,7 +196,7 @@ So both interfaces are effectively strict, but not because of `all`. Reloading s
 - **The `-net.ipv4.conf.all.rp_filter` lines are exclusions:** "don't let the `*` wildcard touch `all`." That's why `all` stays 0.
 - **Why leave `all` at 0?** Because the kernel takes the higher value. If `all` were 1, no single interface could ever be relaxed to loose or off. Leaving it at 0 keeps each interface adjustable on its own.
 
-It never caused trouble here because every route is symmetric: `client`'s traffic arrives on `enp0s8`, and the route back to 10.0.0.0/24 leaves on `enp0s8`. It would matter with multiple uplinks, policy routing, or possibly the WireGuard tunnel in Phase 2.
+It never caused trouble here because every route is symmetric: `client`'s traffic arrives on `enp0s8`, and the route back to 10.0.0.0/24 leaves on `enp0s8`. It would matter with multiple uplinks, policy routing, or possibly the WireGuard tunnel in Lab 02.
 
 ### Two drops I can't explain
 
@@ -312,7 +317,7 @@ A `logger` message on `client` showed up in `server`'s `/var/log/messages` withi
 
 Two caveats:
 - **rsyslog listens on every interface** (`0.0.0.0:514` and `[::]:514`). The only thing keeping it off the internet side is that port 514 is open in the **internal** zone only. Binding it to `10.0.0.1` (`address="10.0.0.1"`) would add a second layer.
-- **Plain TCP: no encryption and no authentication.** Anything on the lab network could send fake log lines. Fine for a lab; real deployments use TLS. That comes back in Phase 3 with Wazuh.
+- **Plain TCP: no encryption and no authentication.** Anything on the lab network could send fake log lines. Fine for a lab; real deployments use TLS. That comes back in the detection lab.
 
 ## 11. No more passwords
 

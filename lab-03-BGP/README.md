@@ -1,140 +1,113 @@
-# homelab
+# Lab 03: BGP over WireGuard
 
-A home lab for learning network engineering, automation, and security by building real networks, breaking them on purpose, measuring what happens, and writing it up, mistakes included.
+Replacing the static routes hidden inside Lab 02's VPN with BGP over two WireGuard tunnels, then breaking the primary tunnel silently and making failover fast.
 
-> Every lab follows the same pattern: **build it, break it, prove what happened** with packet captures and real numbers, then record where it cracked.
+← [homelab](../README.md) · Previous: [Lab 02](../lab-02-aws-vpn/README.md) · Next: [Lab 04](../lab-04-automation/README.md)
 
-**Labs:**
-- [Lab 01: A Small Network](lab-01-mini-network/): two RHEL VMs, one routing for the other, broken on purpose four ways, including an MTU black hole caused by post-quantum TLS handshakes
-- [Lab 02: Site-to-Site VPN to AWS](lab-02-aws-vpn/): a WireGuard tunnel from the lab into a private AWS subnet, deployed with CloudFormation *(challenges next)*
-- [Lab 03: BGP over WireGuard](lab-03-bgp/): eBGP over two tunnels with FRRouting, then a silent failure that cost **158 s** of traffic with default BGP and **≈ 1 s** with BFD
-
-**Up next:** Python network automation, then a detection lab.
+> **Build and Challenge 1 complete.** A silent failure cost **158 s** of traffic with default BGP and **≈ 1 s** with BFD.
 
 ---
 
-## Current topology
-
-Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC. `server` is the whole network for `client`: its router, firewall, DHCP server, DNS server, time source, and log collector. Two WireGuard tunnels connect `server` to a hub instance in AWS, with no NAT in between. Routes across them are learned over eBGP, wg0 is preferred by policy, and BFD moves traffic to wg1 within about a second if wg0 dies. The AWS side is created from CloudFormation, stopped between sessions, and deleted when a lab is done.
+## What this lab is
 
 ```
-          AWS us-east-1 · VPC 10.1.0.0/16 (CloudFormation stack: frr-lab)
- ┌──────────────────────────────────────────────────────┐
- │ public subnet 10.1.0.0/24                            │
- │  hub   Ubuntu 24.04 · t4g.micro     wg0 10.99.0.1    │
- │        FRR · AS 65002               wg1 10.99.0.5    │
- │        • UDP 51820/51821 open to my IP only          │
- │        • managed with SSM, no SSH port open          │
- │        • source/dest check off: routes for the VPC   │
- │                                                      │
- │ private subnet 10.1.1.0/24   (no internet route)     │
- │  app   Amazon Linux 2023 · t4g.micro                 │
- │        • test web server on :8080                    │
- │        • route 10.0.0.0/24 → hub                     │
- └───────────────────┬──────────────────────────────────┘
-                     │  WireGuard: wg0 10.99.0.0/30 (primary)
-                     │             wg1 10.99.0.4/30 (backup)
-                     │  eBGP + BFD over both · server starts them
-                  Internet
-                     │
-          VirtualBox NAT (10.0.2.2)
-                     │
- ┌───────────────────┴──────────────────────────────────┐
- │ server                              RHEL 10.2        │
- │                                                      │
- │  enp0s3  10.0.2.15    zone: external  ← NAT (masquerade)
- │  enp0s8  10.0.0.1/24  zone: internal                 │
- │  wg0     10.99.0.2    → hub, primary                 │
- │  wg1     10.99.0.6    → hub, backup                  │
- │  • FRRouting  eBGP AS 65001 + BFD                    │
- │                                                      │
- │  • firewalld   zones + int2ext forwarding policy     │
- │  • dnsmasq     DHCP 10.0.0.100–.200, DNS for         │
- │                lab.internal, upstream 1.1.1.1        │
- │  • chrony      time source for the lab               │
- │  • rsyslog     collects client's logs (TCP 514)      │
- │  • sshd        reached from Windows via port 2222    │
- └───────────────────┬──────────────────────────────────┘
-                     │  labnet (internal network, 10.0.0.0/24)
- ┌───────────────────┴──────────────────────────────────┐
- │ client                              RHEL 10.2        │
- │                                                      │
- │  enp0s3  10.0.0.139 (reserved)  default via 10.0.0.1 │
- │  • chrony      syncs from server                     │
- │  • rsyslog     forwards logs to server               │
- │  • sshd        reached via `ssh -J` through server   │
- └──────────────────────────────────────────────────────┘
+ server  AS 65001                                    hub  AS 65002
+ FRR 10.6 · RHEL 10                                  FRR 8.4 · Ubuntu 24.04
+ advertises 10.0.0.0/24                              advertises 10.1.0.0/16
+   wg0 10.99.0.2 ══════ UDP 51820 · primary ═══════► wg0 10.99.0.1
+   wg1 10.99.0.6 ══════ UDP 51821 · backup ════════► wg1 10.99.0.5
+                 localpref 50 on wg1 (both sides) · BFD 100 ms × 3 on both
 ```
 
-| Host | Where | Role | Interfaces | Access |
-|---|---|---|---|---|
-| `server` | VirtualBox | Router, NAT, firewall, DHCP, DNS, NTP, log collector, VPN endpoint, BGP speaker (AS 65001) | `enp0s3` NAT uplink · `enp0s8` 10.0.0.1/24 · `wg0` 10.99.0.2 · `wg1` 10.99.0.6 | `ssh server` (port 2222, key auth) |
-| `client` | VirtualBox | Lab workstation, test traffic source | `enp0s3` 10.0.0.139 (DHCP reservation) | `ssh client` (`ProxyJump server`) |
-| `hub` | AWS, public subnet | VPN endpoint, router into the VPC, BGP speaker (AS 65002) | private IP in 10.1.0.0/24 + public IP · `wg0` 10.99.0.1 · `wg1` 10.99.0.5 | SSM Session Manager (no SSH) |
-| `app` | AWS, private subnet | Test target in the cloud | private IP in 10.1.1.0/24 only | `ssh -J server ec2-user@<app IP>`, through the tunnel |
+| Range | Purpose |
+|---|---|
+| `10.0.0.0/24` | the lab, advertised by `server` |
+| `10.1.0.0/16` | the VPC, advertised by `hub` |
+| `10.99.0.0/30` | wg0 (`.1` hub, `.2` server) |
+| `10.99.0.4/30` | wg1 (`.5` hub, `.6` server) |
 
-**Stack:** RHEL 10.2 · VirtualBox · NetworkManager · firewalld / nftables · dnsmasq · chrony · rsyslog · systemd · **Routing:** FRRouting (BGP, BFD) · WireGuard · **Analysis:** tcpdump · Wireshark · **AWS:** CloudFormation · VPC · EC2 (Graviton) · IAM · SSM
+The BFD timers were later loosened to 300 ms × 3, after they proved too aggressive for a cellular connection in [Lab 04](../lab-04-automation/build.md#the-backup-failed-too).
 
 ---
 
-## The plan
+## Results
 
-Three tracks, worked in parallel. Each new build becomes a lab; tests and experiments on an existing build become challenges in that lab.
-
-### Networking
-Build real networks and understand every packet that crosses them.
-
-- [x] Two-host routed network with DHCP, DNS, and NAT → [Lab 01](lab-01-mini-network/)
-- [x] Break-and-fix: forwarding, NAT, packet loss, MTU → [Lab 01](lab-01-mini-network/)
-- [x] Site-to-site WireGuard VPN into AWS, defined in CloudFormation → [Lab 02](lab-02-aws-vpn/)
-- [x] eBGP over two tunnels, primary/backup by policy → [Lab 03](lab-03-bgp/)
-- [x] Failover measured: hold timers vs BFD, 158 s → ≈ 1 s → [Lab 03](lab-03-bgp/challenge1.md)
-- [ ] OSPF over the same tunnels, compared with BGP
-- [ ] VPN challenges: overlapping address ranges, NAT traversal, AWS's source/destination check, MTU inside a tunnel → [Lab 02](lab-02-aws-vpn/)
-- [ ] A leaf-spine data-center fabric in containerlab, BGP everywhere
-- [ ] Real layer 2 on hardware: VLANs, trunks, and spanning tree on a managed switch
-
-### Automation
-Stop checking the network by hand.
-
-- [ ] **Network state checker in Python:** pull live state from every router (FRR JSON, WireGuard), compare it against the intended design in YAML, and flag drift. Then rerun the failover test and catch it automatically
-- [ ] Metrics and dashboards: Prometheus + Grafana scraping every box
-- [ ] Rewrite the collector in C, for speed and practice
-
-### Security
-Attack what's been built, detect it, and clean it up. Only my own machines and my own AWS account.
-
-- [ ] **Detection lab:** Suricata on `server` (all traffic already passes through it), alerts into the central log, attacks from `client`, and a detection for each attack
-- [ ] **Cloud attack and detect:** leaked credentials, an over-permissive IAM role, SSRF against the instance metadata service; find each one in CloudTrail
-- [ ] **BGP security:** a deliberate route hijack between the lab and AWS, stopped with prefix filtering and session authentication
-- [ ] **Respond:** find how an attacker got in, remove them, close the hole (EICAR and Atomic Red Team as safe stand-ins)
-- [ ] Close open findings: FRR running outside SELinux confinement, FRR's routing events missing from the central log
+| | Default BGP | BGP + BFD |
+|---|---|---|
+| Detects the failure | hold timer, 180 s | BFD, 100 ms × 3 |
+| Detection time | ~150 s | **0.301 s** |
+| Traffic outage | **158.4 s** | **≈ 1.0 s** |
 
 ---
 
-## Where it's headed
+## Contents
+
+| Part | What happens | Key lesson |
+|---|---|---|
+| [**The build**](build.md) | Remove WireGuard's routes, run eBGP over wg0, add wg1, find ECMP, set primary/backup with local preference | **"Complete!" isn't proof.** FRR's SELinux module failed mid-install and the daemons run `unconfined_service_t` |
+| [**Challenge 1: Failover**](challenge-1-failover.md) | Silently drop wg0, measure the outage, add BFD, measure again, prove detection time in Wireshark | **A routing table can be confidently wrong.** For 2.5 minutes BGP routed into a dead tunnel and nothing flagged it |
+| **Challenge 2: OSPF vs BGP** *(next)* | Run OSPF across the same tunnels and compare convergence and behavior | |
+
+---
+
+## Design decisions
+
+| Decision | Why |
+|---|---|
+| **`Table = off` on every tunnel** | `wg-quick` installs no routes, so anything that works is working because of BGP. |
+| **eBGP with private ASNs, route-maps on every session** | Two administrative domains; FRR requires policy for eBGP (RFC 8212), and each side may send exactly one prefix. |
+| **Local preference 50 on wg1, on both sides** | Turns default ECMP into primary/backup, symmetric in both directions. |
+| **Fail the path with nftables, not `ip link down`** | Real failures are silent. A downed interface is noticed instantly and would hide the problem. |
+| **Measure from the client, prove with a capture** | The outage users see includes both ends converging. The capture shows exactly when BFD fired. |
+
+---
+
+## Running it
+
+[`frr-lab.yaml`](frr-lab.yaml) is Lab 02's template plus UDP 51821 from my IP, a `10.99.0.0/29` tunnel range, FRR on the hub, and **AMI pinning**. Create the stack with `HubAmiId` and `AppAmiId` empty. **Before any later update** (like changing `MyIpCidr` when your IP changes), copy the `HubAmiInUse` / `AppAmiInUse` outputs into those parameters, or CloudFormation will pull newer AMIs and replace both instances. That happened once; see Challenge 1.
+
+---
+
+## Skills practiced
+
+- **Routing:** eBGP, private ASNs, prefix-lists, route-maps, local preference, ECMP, route refresh, BGP keepalive and hold timers, BFD, failover and failback
+- **Measurement and packet analysis:** silent failure injection with nftables, timestamped ping analysis, tcpdump, Wireshark BFD dissection, protocol misidentification
+- **Linux:** FRRouting (`vtysh`, `zebra`), WireGuard without route installation, kernel nexthop groups, firewalld zones, SELinux contexts
+- **AWS:** CloudFormation update behavior, SSM-resolved AMIs, instance replacement, parameter pinning, SSM Session Manager, budgets
+
+---
+
+## Best cracks
+
+The full lists are in [the build](build.md#where-it-cracked) and [Challenge 1](challenge-1-failover.md#where-it-cracked). These taught the most:
+
+- **Changing one parameter replaced both instances.** CloudFormation looked up the newest AMI again during an unrelated update. The template now pins them.
+- **"Complete!" wasn't.** FRR's SELinux module failed partway through the install, so the routing daemons run unconfined.
+- **tcpdump decoded BFD as a different protocol.** The packets were all there, just printed under the wrong name.
+
+---
+
+## Status
+
+- [x] Static routes removed; eBGP over two tunnels, primary/backup by policy
+- [x] Default-timer failover measured (158.4 s)
+- [x] BFD failover measured (≈ 1.0 s outage, 0.301 s detection), proven in a capture
+- [x] Template fixed so stack updates can't replace instances
+- [ ] OSPF over the same tunnels
+- [ ] FRR SELinux confinement (open; see the build)
+- [x] FRR's BGP and BFD events in the journal (closed in [Lab 04](../lab-04-automation/build.md#frr-wasnt-logging-anything))
+
+---
+
+## Files
 
 ```
-                         Internet
-                            │
-                ┌───────────┴───────────┐
-                │        server         │══ WireGuard × 2 ══► AWS VPC
-                │ router · NAT · fw     │   eBGP + BFD        ├─ hub (public subnet)
-                │ DHCP · DNS · NTP      │                     └─ app (private subnet)
-                │ IDS · log collector   │
-                └───┬──────────────┬────┘
-                    │              │
-              labnet 10.0.0.0/24   │   routing lab (containerlab + FRR)
-                    │              │      spine1 ── spine2
-              ┌─────┴─────┐        │        │  ╲  ╱  │
-              │           │        │        │   ╳    │      BGP everywhere
-           client       Kali       │      leaf1   leaf2
-           (RHEL)    (attacker)              │       │
-                                           hosts   hosts
-
-      monitoring: Prometheus + Grafana scraping every box
-      automation: Python checks for "is the network what I designed?"
-      detection:  Suricata alerts + logs from every machine in one place
+lab-03-bgp/
+├── README.md                  ← you are here
+├── build.md                   the build
+├── challenge-1-failover.md    failover: hold timers vs BFD
+├── frr-lab.yaml               CloudFormation template
+├── captures/                  bfd-failover.pcap, from Challenge 1
+└── screenshots/               build (00a–06d)
+    └── challenge1/            failover
 ```
-
-Hardware comes later: the plan is to move from VirtualBox on a laptop to a small always-on mini PC running Proxmox, plus a managed switch for real VLANs.

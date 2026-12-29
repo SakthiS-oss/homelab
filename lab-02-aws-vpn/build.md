@@ -1,5 +1,10 @@
-# Lab 02: Site-to-Site VPN to AWS: the build
+# Lab 02: Build
+
 > The lab VM and a cloud instance with no public IP now route to each other by private address, through two NATs and an encrypted tunnel. Getting there took one failed stack and a clock that was 18 days behind.
+
+← [Lab 02](README.md)
+
+---
 
 **Goal:** `client` (10.0.0.139, on my laptop) reaches `app` (in a private AWS subnet), and `app` sees `client`'s real address. No NAT between them, one inbound port open in AWS, no SSH exposed to the internet.
 
@@ -224,7 +229,7 @@ From `client`, with captures running on both sides of `server`:
 
 | Inside (`wg0`) | Outside (`enp0s3`), same moment |
 |---|---|
-| `10.0.0.139 > 10.1.1.219: ICMP echo request, length 64` | `10.0.2.15.57230 > 44.200.197.43.51820: UDP, length 128` |
+| `10.0.0.139 > 10.1.1.219: ICMP echo request, length 64` | `10.0.2.15.57230 > <hub public IP>.51820: UDP, length 128` |
 | `HTTP: GET / HTTP/1.1` | `UDP, length 176` |
 | `HTTP: HTTP/1.0 200 OK` | `UDP, length 272` |
 
@@ -303,6 +308,8 @@ Curl error (91): SSL server certificate status verification FAILED ... [OCSP res
 - **Least exposure is achievable:** one UDP port, from one IP, no SSH, no public IP on the app, and the app has no internet route at all.
 - **Infrastructure as code makes teardown routine:** the whole AWS side is one stack to create and one click to delete.
 
+---
+
 ## Teardown
 
 ```bash
@@ -310,6 +317,8 @@ Curl error (91): SSL server certificate status verification FAILED ... [OCSP res
 sudo systemctl stop wg-quick@wg0
 ```
 Then CloudFormation → `vpn-lab` → **Delete**. Next session, the hub comes back with a **new public IP and new keys**, so `server`'s `wg0.conf` needs both updated.
+
+---
 
 ## Still unfinished
 

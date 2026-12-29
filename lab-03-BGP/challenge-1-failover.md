@@ -1,7 +1,12 @@
-# Lab 03, Challenge 1: Failover — hold timers vs BFD
+# Lab 03, Challenge 1: Failover, hold timers vs BFD
+
 > Break the primary tunnel the way real paths die: silently. With default BGP, traffic disappeared into a dead tunnel for **158 seconds** while BGP reported everything was fine. With BFD, the failure was detected in **0.301 seconds** and traffic was back in about one.
 
-**Goal:** measure how long the network from the [build](lab3.md) takes to move traffic from wg0 (primary) to wg1 (backup) when wg0 fails, then make that fast.
+← [Lab 03](README.md) · Previous: [Build](build.md)
+
+---
+
+**Goal:** measure how long the network from the [build](build.md) takes to move traffic from wg0 (primary) to wg1 (backup) when wg0 fails, then make that fast.
 
 ```
  client ──► server ══ wg0 (primary) ══╳══► hub ──► app 10.1.1.24
@@ -137,7 +142,7 @@ The ping fires every 0.5 s, so "1.0 s" means about two lost replies: the true ou
 
 ## The capture: 0.301 s
 
-`tcpdump -i any -w bfd-failover.pcap 'udp port 3784 or tcp port 179'` ran on `server` during Test 2 (3,746 packets):
+`tcpdump -i any -w bfd-failover.pcap 'udp port 3784 or tcp port 179'` ran on `server` during Test 2 (3,746 packets, saved as [`captures/bfd-failover.pcap`](captures/bfd-failover.pcap)):
 
 ![capture](screenshots/challenge1/02f-capture.png)
 
@@ -175,11 +180,13 @@ Removing the nftables table brings wg0's BFD and BGP sessions back, and the rout
 
 100 ms × 3 is aggressive for a tunnel over the public internet. Any 300 ms burst of loss or jitter would now tear down BGP and reroute traffic: a false positive that causes the outage it's meant to prevent, and on a flaky link, a session that flaps. Over WAN links, intervals of 300 ms or more are common, often with dampening. Inside a data center, 50 ms is normal. The right number depends on how bad the path's worst normal moment is.
 
+**Update:** this happened in [Lab 04](../lab-04-automation/build.md#the-backup-failed-too). On a cellular connection both tunnels flapped, and the timers went to 300 ms × 3.
+
 ---
 
 ## Where it cracked
 
-### 1. Changing one parameter replaced both instances
+### Changing one parameter replaced both instances
 
 Resuming the lab meant updating one stack parameter, `MyIpCidr`, because my campus IP had changed. Afterward, the tunnel wouldn't come up. The investigation went outside in:
 
@@ -208,7 +215,7 @@ Resuming the lab meant updating one stack parameter, `MyIpCidr`, because my camp
 
 **Lesson:** in infrastructure as code, "update one parameter" can mean "replace the server." Always check what an update will replace before applying it. CloudFormation's change sets show exactly this. And the packet capture on the far end is what turned "the tunnel's broken" into "the tunnel endpoint is a different machine."
 
-### 2. tcpdump decoded BFD as a different protocol
+### tcpdump decoded BFD as a different protocol
 
 Reading the capture back with `tcpdump -v` couldn't find any `State: Down` packets:
 
@@ -218,15 +225,15 @@ The hub sends BFD from source port **49152**, which tcpdump also associates with
 
 **Lesson:** when a decoder shows nothing, check whether it's decoding the right protocol before concluding the packets aren't there.
 
-### 3. FRR on RHEL logged nothing about any of this
+### FRR on RHEL logged nothing about any of this
 
 `journalctl -u frr` showed daemon startup lines but not a single BGP or BFD event, even though sessions went down and came back twice. Wherever this build sends those messages, it isn't the journal, and so it isn't the rsyslog collector from Lab 01 either. Everything in this lab comes from `show` commands and the packet capture instead. **Open:** find where FRR is writing (or set `log syslog informational` in `frr.conf`) so the next failure leaves a record in the central log.
 
+**Update:** closed in [Lab 04](../lab-04-automation/build.md#frr-wasnt-logging-anything). FRR's config had no logging lines at all; adding them put every BGP and BFD event in the journal.
+
 ---
 
-## Skills practiced
+## Still unfinished
 
-- **Routing:** BGP keepalive and hold timers, BFD (timers, multiplier, profiles), failure detection vs convergence, failover and failback
-- **Measurement:** controlled silent failures with nftables, timestamped ping, computing outages from raw data
-- **Packet analysis:** tcpdump capture, Wireshark BFD dissection and display filters, protocol misidentification
-- **Infrastructure as code:** CloudFormation update behavior, SSM-resolved AMIs, instance replacement, parameter pinning
+- [x] ~~Find out why FRR logs no BGP or BFD events~~ ([Lab 04](../lab-04-automation/build.md#frr-wasnt-logging-anything))
+- [ ] Challenge 2: run OSPF over the same tunnels and compare it with BGP
