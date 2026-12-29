@@ -7,15 +7,16 @@ A home lab for learning network engineering, automation, and security by buildin
 **Labs:**
 - [Lab 01: A Small Network](lab-01-mini-network/): two RHEL VMs, one routing for the other, broken on purpose four ways, including an MTU black hole caused by post-quantum TLS handshakes
 - [Lab 02: Site-to-Site VPN to AWS](lab-02-aws-vpn/): a WireGuard tunnel from the lab into a private AWS subnet, deployed with CloudFormation *(challenges next)*
-- [Lab 03: Dynamic Routing](lab-03-dynamic-routing/): eBGP over two tunnels with FRRouting, then a silent failure that cost **158 s** of traffic with default BGP and **≈ 1 s** with BFD
+- [Lab 03: BGP over WireGuard](lab-03-bgp/): eBGP over two tunnels with FRRouting, then a silent failure that cost **158 s** of traffic with default BGP and **≈ 1 s** with BFD
+- [Lab 04: Network Automation](lab-04-automation/): a Python tool that checks the live network against a YAML design every minute. It caught a silent failover, then an unplanned one where **both tunnels kept dropping**
 
-**Up next:** Python network automation, then a detection lab.
+**Up next:** observability and SLOs with Prometheus and Grafana, then a detection lab.
 
 ---
 
 ## Current topology
 
-Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC. `server` is the whole network for `client`: its router, firewall, DHCP server, DNS server, time source, and log collector. Two WireGuard tunnels connect `server` to a hub instance in AWS, with no NAT in between. Routes across them are learned over eBGP, wg0 is preferred by policy, and BFD moves traffic to wg1 within about a second if wg0 dies. The AWS side is created from CloudFormation, stopped between sessions, and deleted when a lab is done.
+Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC. `server` is the whole network for `client`: its router, firewall, DHCP server, DNS server, time source, and log collector. Two WireGuard tunnels connect `server` to a hub instance in AWS, with no NAT in between. Routes across them are learned over eBGP, wg0 is preferred by policy, and BFD moves traffic to wg1 within about a second if wg0 dies. Every minute, `server` compares its live BGP, BFD, and WireGuard state to the intended design and logs any drift. The AWS side is created from CloudFormation, stopped between sessions, and deleted when a lab is done.
 
 ```
           AWS us-east-1 · VPC 10.1.0.0/16 (CloudFormation stack: frr-lab)
@@ -47,6 +48,7 @@ Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC. `server` is the whole net
  │  wg0     10.99.0.2    → hub, primary                 │
  │  wg1     10.99.0.6    → hub, backup                  │
  │  • FRRouting  eBGP AS 65001 + BFD                    │
+ │  • drift.py    live state vs. design, every minute   │
  │                                                      │
  │  • firewalld   zones + int2ext forwarding policy     │
  │  • dnsmasq     DHCP 10.0.0.100–.200, DNS for         │
@@ -68,12 +70,12 @@ Two RHEL 10.2 VMs on VirtualBox, plus a small AWS VPC. `server` is the whole net
 
 | Host | Where | Role | Interfaces | Access |
 |---|---|---|---|---|
-| `server` | VirtualBox | Router, NAT, firewall, DHCP, DNS, NTP, log collector, VPN endpoint, BGP speaker (AS 65001) | `enp0s3` NAT uplink · `enp0s8` 10.0.0.1/24 · `wg0` 10.99.0.2 · `wg1` 10.99.0.6 | `ssh server` (port 2222, key auth) |
+| `server` | VirtualBox | Router, NAT, firewall, DHCP, DNS, NTP, log collector, VPN endpoint, BGP speaker (AS 65001), drift checker | `enp0s3` NAT uplink · `enp0s8` 10.0.0.1/24 · `wg0` 10.99.0.2 · `wg1` 10.99.0.6 | `ssh server` (port 2222, key auth) |
 | `client` | VirtualBox | Lab workstation, test traffic source | `enp0s3` 10.0.0.139 (DHCP reservation) | `ssh client` (`ProxyJump server`) |
 | `hub` | AWS, public subnet | VPN endpoint, router into the VPC, BGP speaker (AS 65002) | private IP in 10.1.0.0/24 + public IP · `wg0` 10.99.0.1 · `wg1` 10.99.0.5 | SSM Session Manager (no SSH) |
 | `app` | AWS, private subnet | Test target in the cloud | private IP in 10.1.1.0/24 only | `ssh -J server ec2-user@<app IP>`, through the tunnel |
 
-**Stack:** RHEL 10.2 · VirtualBox · NetworkManager · firewalld / nftables · dnsmasq · chrony · rsyslog · systemd · **Routing:** FRRouting (BGP, BFD) · WireGuard · **Analysis:** tcpdump · Wireshark · **AWS:** CloudFormation · VPC · EC2 (Graviton) · IAM · SSM
+**Stack:** RHEL 10.2 · VirtualBox · NetworkManager · firewalld / nftables · dnsmasq · chrony · rsyslog · systemd · **Routing:** FRRouting (BGP, BFD) · WireGuard · **Automation:** Python · YAML · systemd timers · **Analysis:** tcpdump · Wireshark · **AWS:** CloudFormation · VPC · EC2 (Graviton) · IAM · SSM
 
 ---
 
@@ -87,8 +89,8 @@ Build real networks and understand every packet that crosses them.
 - [x] Two-host routed network with DHCP, DNS, and NAT → [Lab 01](lab-01-mini-network/)
 - [x] Break-and-fix: forwarding, NAT, packet loss, MTU → [Lab 01](lab-01-mini-network/)
 - [x] Site-to-site WireGuard VPN into AWS, defined in CloudFormation → [Lab 02](lab-02-aws-vpn/)
-- [x] eBGP over two tunnels, primary/backup by policy → [Lab 03](lab-03-dynamic-routing/)
-- [x] Failover measured: hold timers vs BFD, 158 s → ≈ 1 s → [Lab 03](lab-03-dynamic-routing/failover.md)
+- [x] eBGP over two tunnels, primary/backup by policy → [Lab 03](lab-03-bgp/)
+- [x] Failover measured: hold timers vs BFD, 158 s → ≈ 1 s → [Lab 03](lab-03-bgp/challenge1.md)
 - [ ] OSPF over the same tunnels, compared with BGP
 - [ ] VPN challenges: overlapping address ranges, NAT traversal, AWS's source/destination check, MTU inside a tunnel → [Lab 02](lab-02-aws-vpn/)
 - [ ] A leaf-spine data-center fabric in containerlab, BGP everywhere
@@ -97,8 +99,9 @@ Build real networks and understand every packet that crosses them.
 ### Automation
 Stop checking the network by hand.
 
-- [ ] **Network state checker in Python:** pull live state from every router (FRR JSON, WireGuard), compare it against the intended design in YAML, and flag drift. Then rerun the failover test and catch it automatically
-- [ ] Metrics and dashboards: Prometheus + Grafana scraping every box
+- [x] **Network state checker in Python:** pull live state from `server` (FRR JSON, WireGuard), compare it against the intended design in YAML, and flag drift. Rerun the failover test and catch it automatically → [Lab 04](lab-04-automation/)
+- [ ] Run the checker against the AWS hub too, not just `server`
+- [ ] **Observability and SLOs:** Prometheus, Grafana, and Alertmanager across the lab, an SLO for reaching the app, alerts on tunnel, BGP, and BFD health, and a postmortem of a real failure
 - [ ] Rewrite the collector in C, for speed and practice
 
 ### Security
@@ -108,7 +111,8 @@ Attack what's been built, detect it, and clean it up. Only my own machines and m
 - [ ] **Cloud attack and detect:** leaked credentials, an over-permissive IAM role, SSRF against the instance metadata service; find each one in CloudTrail
 - [ ] **BGP security:** a deliberate route hijack between the lab and AWS, stopped with prefix filtering and session authentication
 - [ ] **Respond:** find how an attacker got in, remove them, close the hole (EICAR and Atomic Red Team as safe stand-ins)
-- [ ] Close open findings: FRR running outside SELinux confinement, FRR's routing events missing from the central log
+- [x] Get FRR's BGP and BFD events into the journal on `server` → [Lab 04](lab-04-automation/)
+- [ ] Close the open finding: FRR running outside SELinux confinement
 
 ---
 
@@ -133,7 +137,7 @@ Attack what's been built, detect it, and clean it up. Only my own machines and m
                                            hosts   hosts
 
       monitoring: Prometheus + Grafana scraping every box
-      automation: Python checks for "is the network what I designed?"
+      automation: Python checks for "is the network what I designed?" (running)
       detection:  Suricata alerts + logs from every machine in one place
 ```
 
