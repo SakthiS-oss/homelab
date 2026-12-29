@@ -1,0 +1,33 @@
+# Intended design for `server`, the lab side of the BGP-over-WireGuard link.
+# drift.py compares the live network to this file. Change the design here first.
+
+local_as: 65001
+min_session_uptime: 75      # seconds; live checks only. Longer than the timer interval
+
+wireguard:
+  max_handshake_age: 180      # seconds; live checks only
+  tunnels:
+    wg0:
+      peer_key: NeAnaDAfgHJMgpEuQ6HPrkF5KYGDEVskSiSgKBSi+CU=
+      allowed_ips: [0.0.0.0/0]
+    wg1:
+      peer_key: NeAnaDAfgHJMgpEuQ6HPrkF5KYGDEVskSiSgKBSi+CU=
+      allowed_ips: [0.0.0.0/0]
+
+neighbors:
+  10.99.0.1:                  # wg0, primary
+    remote_as: 65002
+    prefixes_received: 1
+    bfd: {interface: wg0, receive-interval: 300, transmit-interval: 300, detect-multiplier: 3}
+  10.99.0.5:                  # wg1, backup
+    remote_as: 65002
+    prefixes_received: 1
+    bfd: {interface: wg1, receive-interval: 300, transmit-interval: 300, detect-multiplier: 3}
+
+routes:
+  10.0.0.0/24:                # the lab network, originated here
+    best: 0.0.0.0
+    paths: {0.0.0.0: 100}     # next hop: local preference
+  10.1.0.0/16:                # the AWS VPC
+    best: 10.99.0.1
+    paths: {10.99.0.1: 100, 10.99.0.5: 50}

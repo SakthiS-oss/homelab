@@ -1,0 +1,8 @@
+[Unit]
+Description=Check the network against its intended design
+After=frr.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/drift/drift.py
+SyslogIdentifier=drift

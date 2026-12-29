@@ -1,0 +1,10 @@
+{
+ "vrfId": 0,
+ "vrfName": "default",
+ "tableVersion": 101,
+ "routerId": "10.99.0.2",
+ "defaultLocPrf": 100,
+ "localAS": 65001,
+ "routes": { "10.0.0.0/24": [{"valid":true,"bestpath":true,"selectionReason":"First path received","pathFrom":"external","prefix":"10.0.0.0","prefixLen":24,"network":"10.0.0.0/24","version":1,"metric":0,"weight":32768,"peerId":"(unspec)","path":"","origin":"IGP","nexthops":[{"ip":"0.0.0.0","hostname":"server","afi":"ipv4","used":true}]}]
+,"10.1.0.0/16": [{"valid":true,"bestpath":true,"selectionReason":"Local Pref","pathFrom":"external","prefix":"10.1.0.0","prefixLen":16,"network":"10.1.0.0/16","version":101,"metric":0,"weight":0,"peerId":"10.99.0.1","path":"65002","origin":"IGP","nexthops":[{"ip":"10.99.0.1","hostname":"ip-10-1-0-109","afi":"ipv4","used":true}]},{"valid":true,"pathFrom":"external","prefix":"10.1.0.0","prefixLen":16,"network":"10.1.0.0/16","version":101,"metric":0,"locPrf":50,"weight":0,"peerId":"10.99.0.5","path":"65002","origin":"IGP","nexthops":[{"ip":"10.99.0.5","hostname":"ip-10-1-0-109","afi":"ipv4","used":true}]}]
+ } , "totalRoutes": 2, "totalPaths": 3 } 
